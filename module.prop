@@ -1,6 +1,6 @@
 id=zodiac8bp
 name=Zodiac 8 Ball Pool
-version=2.0.0
-versionCode=201
+version=2.0.2-56.36.3
+versionCode=202
 author=WATANEngine
-description=A Magisk / Zygisk module that injects aim-assist, auto-play, break prediction, and visual enhancements into 8 Ball Pool (com.miniclip.eightballpool).\nRequires Magisk v24+ or KernelSU with ZygiskNext. Zygisk must be enabled.\nSupports arm64-v8a and armeabi-v7a.\n\nNOTE: Memory offsets are version-specific. If the mod does not activate, dump fresh offsets from libmain.so and update main.cpp / menu/main.cpp.
+description=Zygisk module for com.miniclip.eightballpool with ARM64 and ARMv7 libraries. Requires Magisk Zygisk or KernelSU with ZygiskNext. Uses a legacy-unverified offset profile; game offsets and object layouts must be checked against the installed libmain.so. Compile/package validation does not guarantee physical-device compatibility.

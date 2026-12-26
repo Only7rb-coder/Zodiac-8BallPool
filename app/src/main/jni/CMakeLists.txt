@@ -16,10 +16,10 @@ endif ()
 
 # Version / app-id defines passed from Gradle
 if (DEFINED APP_VERSION)
-    add_definitions(-DQP_LOCAL_APP_VERSION=\"${APP_VERSION}\")
+    add_definitions(-DQP_LOCAL_APP_VERSION="${APP_VERSION}")
 endif ()
 if (DEFINED REMOTE_APP_ID)
-    add_definitions(-DQP_REMOTE_APP_ID=\"${REMOTE_APP_ID}\")
+    add_definitions(-DQP_REMOTE_APP_ID="${REMOTE_APP_ID}")
 endif ()
 
 # Suppress noisy third-party warnings only (not our own code)
@@ -63,9 +63,6 @@ set(ZODIAC_SRCS
     main.cpp
     mod/remote_panel.cpp
     menu/icons.cpp
-
-    # Safety / utility implementations (prevents linker errors, adds crash guards)
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/zodiac/game_utils.cpp
 
     # Image UI (Dear ImGui)
     # Unity translation unit: includes ImGui core, backends, and custom theme.
@@ -154,8 +151,9 @@ set_target_properties(zodiac PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-# Output name must match module.prop id so Zygisk finds it: zygisk/<abi>/libzodiac8bp.so
+# Build one native library for the companion APK and the Zygisk module ZIP.
+# The packaging script renames the release copies to zygisk/<abi>.so.
 set_target_properties(zodiac PROPERTIES
-    OUTPUT_NAME zodiac8bp
+    OUTPUT_NAME zodiac
     PREFIX "lib"
 )

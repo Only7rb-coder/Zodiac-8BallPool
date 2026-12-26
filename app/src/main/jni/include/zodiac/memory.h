@@ -42,8 +42,7 @@ inline bool edit_memory(ptr addr, size_t len, const void* data) {
     if (!addr || !data || len == 0) return false;
     if (!set_protect(addr, len, PROT_READ | PROT_WRITE | PROT_EXEC)) return false;
     std::memcpy(reinterpret_cast<void*>(addr), data, len);
-    if (!set_protect(addr, len, PROT_READ | PROT_EXEC)) return false;
-    return false; // caller can check errno if needed
+    return set_protect(addr, len, PROT_READ | PROT_EXEC);
 }
 
 // Convenience pointer cast macros (type-safe where possible)

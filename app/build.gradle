@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
-def appVersionName = project.findProperty('APP_VERSION') ?: '2.0.1-56.36.3'
-def appVersionCode = project.findProperty('APP_VERSION_CODE') ?: '201'
+def appVersionName = project.findProperty('APP_VERSION') ?: '2.0.2-56.36.3'
+def appVersionCode = project.findProperty('APP_VERSION_CODE') ?: '202'
 def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
 
 android {

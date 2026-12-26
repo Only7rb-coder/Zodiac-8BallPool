@@ -6,9 +6,6 @@
 #define ptr uintptr_t
 extern ptr libmain;
 
-#define F(type, address) (*(type*)(address))
-#define M(type, address, ...) ((type(*)(__VA_ARGS__))(address))
-
 #define CUE_PROPERTIES_SPIN F(double, libmain + 0x4e49418)
 #define CUE_PROPERTIES_MAX_POWER F(double, libmain + 0x4e49410)
 
