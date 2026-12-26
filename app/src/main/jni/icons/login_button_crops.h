@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <imgui/imgui.h>
 
 namespace WatanLoginCrops {
 static const unsigned char login_button_png[] = {

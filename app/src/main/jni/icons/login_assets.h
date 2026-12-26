@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <imgui/imgui.h>
 
 namespace WatanLoginAssets {
 enum AssetId { USER=0, LOCK, EYE, EYE_OPEN, SHIELD, ARROW, KEY, COUNT };
