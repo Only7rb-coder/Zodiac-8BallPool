@@ -1,10 +1,9 @@
 #pragma once
 
-#include <imgui/imgui.h>
-
 bool bTouchFromOutsideImGui = false;
 
 #include "java.h"
+#include "external/imgui/src/imgui.h"
 
 DEFINES(void, nativeTouchesBegin, JNIEnv* env, jobject obj, jint i, float x, float y, jboolean isObscured, jboolean isPartiallyObscured) {
     // LOGI("nativeTouchesBegin %d %f %f %d %d", i, x, y, isObscured, isPartiallyObscured);
@@ -15,7 +14,7 @@ DEFINES(void, nativeTouchesBegin, JNIEnv* env, jobject obj, jint i, float x, flo
         io.MouseDown[i] = true;
         io.MousePos = ImVec2(x, y);
 
-        bTouchFromOutsideImGui = !IsPointOverAnyWindow({x, y});
+        bTouchFromOutsideImGui = !::IsPointOverAnyWindow(ImVec2(x, y));
         // LOGI("bTouchFromOutsideImGui %d", bTouchFromOutsideImGui);
     }
 

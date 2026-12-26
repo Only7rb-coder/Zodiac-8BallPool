@@ -13,6 +13,10 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
+static bool g_imguiReady = false;
+static EGLDisplay g_eglDpy = EGL_NO_DISPLAY;
+static EGLSurface g_eglSurf = EGL_NO_SURFACE;
+
 // ---------------------------------------------------------------------------
 // eglSwapBuffers hook — calls ImGui render then the original eglSwapBuffers
 // ---------------------------------------------------------------------------
@@ -42,16 +46,10 @@ static void Draw(EGLDisplay dpy, EGLSurface surface) {
 // Globals (defined here, one copy)
 // ---------------------------------------------------------------------------
 
-static bool g_imguiReady = false;
-static EGLDisplay g_eglDpy = EGL_NO_DISPLAY;
-static EGLSurface g_eglSurf = EGL_NO_SURFACE;
-
-// Game engine singleton base addresses (read from libmain + offset)
-static uintptr_t sharedUserInfo = 0;
-static uintptr_t sharedMainManager = 0;
-static uintptr_t sharedMenuManager = 0;
-
 // Forward declarations (defined at end of file)
+void DrawFloatingButton(ImGuiIO& io);
+inline void DrawCalculating();
+bool IsExpired();
 extern std::string g_Token;
 extern std::string g_Auth;
 extern int64_t g_expiryTimestamp;
@@ -221,7 +219,7 @@ void DrawFloatingButton(ImGuiIO& io) {
 // ---------------------------------------------------------------------------
 // DrawCalculating — auto-play calculating overlay (placeholder)
 // ---------------------------------------------------------------------------
-INLINE void DrawCalculating() {
+inline void DrawCalculating() {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     if (!dl) return;
     dl->AddText(ImVec2(10, 40), IM_COL32(255, 255, 0, 255),
