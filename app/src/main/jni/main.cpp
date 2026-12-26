@@ -33,7 +33,7 @@
 // eglSwapBuffers hook (defined in menu/main.cpp, same TU)
 // ---------------------------------------------------------------------------
 typedef void (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
-void Draw(EGLDisplay dpy, EGLSurface surface);
+static void Draw(EGLDisplay dpy, EGLSurface surface);
 extern EGLSwapBuffersFn _Draw;
 
 // Target package name — we only hook 8 Ball Pool.
@@ -50,6 +50,17 @@ uintptr_t libanogs = 0;
 uintptr_t libintl = 0;
 
 std::string PACKAGE_NAME;
+bool logged_in = false;
+
+#if defined(__arm__)
+// The bundled 32-bit OpenSSL archive uses the legacy GCC atomic builtin.
+// NDK 27 exposes the equivalent __atomic builtin instead of this libgcc symbol.
+extern "C" int zodiac_armv7_sync_add_and_fetch_4(volatile int* ptr, int value)
+    __asm__("__sync_add_and_fetch_4");
+extern "C" int zodiac_armv7_sync_add_and_fetch_4(volatile int* ptr, int value) {
+    return __atomic_add_fetch(ptr, value, __ATOMIC_SEQ_CST);
+}
+#endif
 
 std::atomic<long long> g_ExpiryTime{0};
 
@@ -113,6 +124,21 @@ static bool IsTargetPackage(JNIEnv* env) {
     return isTarget;
 }
 
+static uintptr_t get8BPbase() {
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    while (std::getline(maps, line)) {
+        if (line.find("/libmain.so") == std::string::npos) continue;
+        return static_cast<uintptr_t>(std::strtoull(line.c_str(), nullptr, 16));
+    }
+    return 0;
+}
+
+DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
+    sharedGameManager = arg1;
+    return _setActiveVisualCue(arg1);
+}
+
 // ---------------------------------------------------------------------------
 // Hook installation (runs once in the target process)
 // ---------------------------------------------------------------------------
@@ -129,17 +155,8 @@ static void InstallHooks() {
     }
     LOGI("InstallHooks: libmain base = %p", (void*)libmain);
 
-    // --- Hook: setActiveVisualCue (gains access to sharedGameManager) ---
-    DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
-        sharedGameManager = arg1;
-        return _setActiveVisualCue(arg1);
-    }
+    // --- Hooks: game state and match lifecycle ---
     HOOK(libmain + 0x2d911e0, setActiveVisualCue);
-
-    // --- Hook: StartMatch (required for AutoQueue / break detection) ---
-    DEFINES(void, StartMatch, ptr arg1) {
-        return _StartMatch(arg1);
-    }
     HOOK(libmain + 0x3068c94, StartMatch);
 
     // --- Hook: eglSwapBuffers (UI / ImGui render hook via xhook) ---
@@ -156,7 +173,6 @@ static void InstallHooks() {
 
     // --- Crash / signal handlers ---
     setup_global_segv_handler();
-    SetupSignalTraceHandler();
 
     LOGI("InstallHooks: hooks installed successfully");
 
@@ -206,13 +222,12 @@ public:
         LOGI("ZodiacModule::onLoad");
     }
 
-    void preAppSpecialize(zygisk::Api* api, zygisk::AppSpecializeArgs* args) override {
+    void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
         g_VM = nullptr;
         JNIEnv* env = nullptr;
         // We cannot safely get JNIEnv here reliably in preAppSpecialize;
         // package check is deferred to postAppSpecialize where the app is
         // partially specialized but still zygote-privileged.
-        (void)api;
         (void)args;
         LOGI("ZodiacModule::preAppSpecialize");
     }
@@ -246,7 +261,7 @@ public:
         g_target_process = IsTargetPackage(env);
         if (!g_target_process) {
             LOGI("ZodiacModule: not 8 Ball Pool (%s), skipping hooks",
-                 getcmdline().c_str());
+                 getcmdline());
             if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
             return;
         }
@@ -257,13 +272,16 @@ public:
         QpRemotePanelStart();
 
         // Launch ImGui + hook installer on a detached thread.
-        pthread(ImGuiThread);
+        pthread_t thread;
+        if (pthread_create(&thread, nullptr, ImGuiThread, nullptr) == 0) {
+            pthread_detach(thread);
+        }
 
         if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
     }
 
-    void preServerSpecialize(zygisk::Api* api, zygisk::ServerSpecializeArgs* args) override {
-        (void)api; (void)args;
+    void preServerSpecialize(zygisk::ServerSpecializeArgs* args) override {
+        (void)args;
         // Not needed for a game module.
     }
 
@@ -380,7 +398,6 @@ Java_com_zodiac_eightballpool_mod_MainActivity_onSendConfig(
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_zodiac_eightballpool_mod_MainActivity_getExpTime(
     JNIEnv* env, jobject /*thiz*/) {
-    extern std::atomic<long long> g_ExpiryTime;
     long long t = g_ExpiryTime.load();
     if (t == 0) return env->NewStringUTF("N/A");
     return env->NewStringUTF(std::to_string(t).c_str());
@@ -389,7 +406,6 @@ Java_com_zodiac_eightballpool_mod_MainActivity_getExpTime(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_zodiac_eightballpool_mod_MainActivity_MenuColor(
     JNIEnv* /*env*/, jobject /*thiz*/) {
-    extern bool logged_in;
     return logged_in ? JNI_TRUE : JNI_FALSE;
 }
 
