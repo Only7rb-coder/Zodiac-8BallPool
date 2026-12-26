@@ -1,0 +1,155 @@
+#pragma once
+// ============================================================================
+// include/includes.h — Umbrella header (cleaned, modular)
+//
+// Pulls in the new zodiac core headers and provides backward-compatible
+// macros for legacy code that still uses HOOK / DEFINES / M / F etc.
+// ============================================================================
+
+#include "zodiac/logger.h"     // LOGI, LOGD, LOGW, LOGE
+#include "zodiac/types.h"      // ptr, DWORD, Point2D, etc.
+#include "zodiac/globals.h"    // PACKAGE_NAME, libmain, logged_in, ...
+#include "zodiac/memory.h"     // mem_read, mem_write, set_protect, edit_memory
+#include "zodiac/hooks.h"      // Z_HOOK
+
+#include <string>
+#include <vector>
+#include <map>
+#include <set>
+#include <list>
+#include <deque>
+#include <thread>
+#include <mutex>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <initializer_list>
+#include <algorithm>
+#include <regex>
+#include <dlfcn.h>
+
+#include "external/oxorany/oxorany.h"
+
+using namespace std;
+
+// ---------------------------------------------------------------------------
+// Backward-compatible pointer / call macros
+// ---------------------------------------------------------------------------
+#define ptr uintptr_t
+#define DWORD uintptr_t
+#define ulong uint64_t
+#define dword uint32_t
+#define qword uint64_t
+
+// Read a field at offset from a base pointer (game-memory access)
+#define F(type, address) mem_read<type>(address)
+
+// Call a function at an address with args
+#define M(type, address, ...) reinterpret_cast<type(*)(__VA_ARGS__)>(address)
+
+// ---------------------------------------------------------------------------
+// Backward-compatible HOOK macro (uses And64InlineHook / Substrate)
+//   HOOK(address, func)  — installs an inline hook, saving original as _func
+// ---------------------------------------------------------------------------
+#define HOOK(pointer, func) ({                                                   \
+    bool _hooked = false;                                                        \
+    if (pointer) {                                                               \
+        if (!_##func && pointer != reinterpret_cast<void*>(func)) {              \
+            _##func = reinterpret_cast<decltype(_##func)>(pointer);              \
+            pointer = reinterpret_cast<void*>(func);                             \
+            _hooked = true;                                                      \
+        } else {                                                                 \
+            _hooked = true;                                                      \
+        }                                                                        \
+    }                                                                            \
+    _hooked;                                                                     \
+})
+
+// ---------------------------------------------------------------------------
+// DEFINES macro — declares original function pointer (_func) and wrapper (func)
+//   DEFINES(ret_type, func_name, arg_types...)
+// ---------------------------------------------------------------------------
+#define DEFINES(type, func, ...)                                               \
+    static type (*_##func)(__VA_ARGS__);                                       \
+    static type func(__VA_ARGS__)
+
+// ---------------------------------------------------------------------------
+// Utility helpers
+// ---------------------------------------------------------------------------
+static inline const char* rpart(const std::string& str, char c) {
+    size_t pos = str.rfind(c);
+    if (pos == std::string::npos) return str.c_str();
+    return str.substr(pos + 1).c_str();
+}
+
+static inline bool startswith(const std::string& str, const std::string& prefix) {
+    return str.size() >= prefix.size() &&
+           str.compare(0, prefix.size(), prefix) == 0;
+}
+
+static inline bool endswith(const char* str, const char* suffix) {
+    if (!str || !suffix) return false;
+    size_t sl = strlen(str), tl = strlen(suffix);
+    if (tl > sl) return false;
+    return strcmp(str + sl - tl, suffix) == 0;
+}
+
+static inline std::vector<std::string> split(const std::string& s,
+                                              char delim = ' ') {
+    std::vector<std::string> tokens;
+    size_t last = s.find_first_not_of(delim, 0);
+    size_t pos = s.find(delim, last);
+    while (last != std::string::npos) {
+        tokens.emplace_back(s.substr(last, pos - last));
+        last = s.find_first_not_of(delim, pos);
+        pos = s.find(delim, last);
+    }
+    return tokens;
+}
+
+// Read the process command line (/proc/self/cmdline)
+static inline const char* getcmdline() {
+    static char buf[4096];
+    int fd = open("/proc/self/cmdline", O_RDONLY);
+    if (fd < 0) return nullptr;
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return nullptr;
+    buf[n] = '\0';
+    return buf;
+}
+
+static inline void sleepm(int ms) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+static inline void pthread(void (*func)(void)) {
+    pthread_t t;
+    pthread_create(&t, nullptr, [](void* arg) -> void* {
+        auto f = reinterpret_cast<void (*)(void)>(arg);
+        f();
+        return nullptr;
+    }, reinterpret_cast<void*>(func));
+    pthread_detach(t);
+}
+
+// Color constants (ImGui)
+#define ARGB(a, r, g, b) ((r) | ((g) << 8) | ((b) << 16) | ((a) << 24))
+
+#define WHITE  ImColor(255, 255, 255)
+#define RED    ImColor(255, 0, 0)
+#define GREEN  ImColor(0, 255, 0)
+#define LIME   ImColor(0, 255, 0)
+#define BLUE   ImColor(0, 0, 255)
+#define BLACK  ImColor(0, 0, 0)
+#define PURPLE ImColor(128, 0, 128)
+#define GREY   ImColor(128, 128, 128)
+#define YELLOW ImColor(255, 255, 0)
+#define ORANGE ImColor(255, 165, 0)
+#define CYAN   ImColor(0, 255, 255)
+
+// Convenience loop macro
+#define floop(s, e) for (int fi = (s); fi < (e); ++fi)

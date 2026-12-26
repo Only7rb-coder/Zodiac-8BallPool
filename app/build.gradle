@@ -1,0 +1,73 @@
+apply plugin: 'com.android.application'
+
+def appVersionName = project.findProperty('APP_VERSION') ?: '2.0.1-56.36.3'
+def appVersionCode = project.findProperty('APP_VERSION_CODE') ?: '201'
+def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
+
+android {
+    namespace 'com.zodiac.eightballpool.mod'
+    compileSdk 35
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    defaultConfig {
+        applicationId "com.zodiac.eightballpool.mod"
+        minSdkVersion 21
+        targetSdkVersion 35
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName
+        multiDexEnabled true
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "APP_VERSION=${appVersionName}", "REMOTE_APP_ID=${remoteAppId}"
+                targets "zodiac"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            minifyEnabled false
+            shrinkResources false
+            debuggable true
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/jni/CMakeLists.txt')
+        }
+    }
+
+    ndkVersion '27.0.12077973'
+
+    packagingOptions {
+        exclude 'META-INF/AL2.0'
+        exclude 'META-INF/LGPL2.1'
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    def libsuVersion = '5.1.0'
+    implementation 'androidx.multidex:multidex:2.0.1'
+    implementation "com.github.topjohnwu.libsu:core:${libsuVersion}"
+    implementation "com.github.topjohnwu.libsu:service:${libsuVersion}"
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+}

@@ -1,0 +1,152 @@
+# CMakeLists.txt — Zodiac 8 Ball Pool native library (Zygisk module)
+# Replaces the legacy Android.mk / ndkBuild build.
+
+cmake_minimum_required(VERSION 3.22.1)
+project(zodiac C CXX ASM)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -funwind-tables -fno-omit-frame-pointer")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections -funwind-tables")
+set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--gc-sections -Wl,--strip-all")
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif ()
+
+# Version / app-id defines passed from Gradle
+if (DEFINED APP_VERSION)
+    add_definitions(-DQP_LOCAL_APP_VERSION=\"${APP_VERSION}\")
+endif ()
+if (DEFINED REMOTE_APP_ID)
+    add_definitions(-DQP_REMOTE_APP_ID=\"${REMOTE_APP_ID}\")
+endif ()
+
+# Suppress noisy third-party warnings only (not our own code)
+set(THIRD_PARTY_WARN_OFF -Wno-format-security -Wno-c++11-narrowing -Wno-deprecated-declarations -Wno-unused-parameter)
+
+# ----------------------------------------------------------------
+# Include paths
+# ----------------------------------------------------------------
+set(JNI_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
+set(EXTERNAL_DIR "${JNI_INCLUDE_DIR}/external")
+set(MOD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mod")
+set(INCLUDE_DIR "${JNI_INCLUDE_DIR}")
+
+include_directories(
+    ${JNI_INCLUDE_DIR}
+    ${EXTERNAL_DIR}
+    ${EXTERNAL_DIR}/imgui
+    ${EXTERNAL_DIR}/imgui/src
+    ${EXTERNAL_DIR}/imgui/src/backends
+    ${EXTERNAL_DIR}/Vector
+    ${EXTERNAL_DIR}/Substrate
+    ${EXTERNAL_DIR}/And64InlineHook
+    ${EXTERNAL_DIR}/xhook/src
+    ${EXTERNAL_DIR}/oxorany
+    ${EXTERNAL_DIR}/dlfcn
+    ${EXTERNAL_DIR}/libzip
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/game
+    ${CMAKE_CURRENT_SOURCE_DIR}/game/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/mod
+    ${MOD_DIR}
+    ${ANDROID_NDK}/sources/android
+    ${ANDROID_NDK}/sources/cxx-stl/llvm-libc++/include
+    ${ANDROID_NDK}/sources/cxx-stl/llvm-libc++abi/include
+)
+
+# ----------------------------------------------------------------
+# Source files
+# ----------------------------------------------------------------
+set(ZODIAC_SRCS
+    main.cpp
+    mod/remote_panel.cpp
+    menu/icons.cpp
+
+    # Image UI (Dear ImGui)
+    ${EXTERNAL_DIR}/imgui/imgui.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
+    ${EXTERNAL_DIR}/imgui/src/imstb_rectpack.cpp
+    ${EXTERNAL_DIR}/imgui/src/imstb_textedit.cpp
+    ${EXTERNAL_DIR}/imgui/src/imstb_truetype.cpp
+    ${EXTERNAL_DIR}/imgui/src/custom_theme.cpp
+
+    # Inline hooking (aarch64)
+    ${EXTERNAL_DIR}/And64InlineHook/And64InlineHook.cpp
+
+    # Dynamic linking helpers
+    ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp
+    ${EXTERNAL_DIR}/xhook/src/xhook.c
+
+    # String obfuscation helpers (kept for compatibility)
+    ${EXTERNAL_DIR}/oxorany/oxorany.cpp
+)
+
+# ----------------------------------------------------------------
+# Prebuilt static libs (curl + openssl) — arm64-v8a only in this tree;
+# armeabi-v7a prebuilts are also present but curl is only linked when
+# the remote panel / keylogin is enabled.
+# ----------------------------------------------------------------
+if (EXISTS "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/lib/libcurl.a")
+    add_library(curl STATIC IMPORTED)
+    set_target_properties(curl PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/lib/libcurl.a")
+    target_include_directories(curl INTERFACE "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/include")
+    list(APPEND ZODIAC_SRCS "") # placeholder; curl is linked via target_libraries below
+endif ()
+
+if (EXISTS "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libssl.a")
+    add_library(ssl STATIC IMPORTED)
+    set_target_properties(ssl PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libssl.a")
+    target_include_directories(ssl INTERFACE "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/include")
+endif ()
+
+if (EXISTS "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
+    add_library(crypto STATIC IMPORTED)
+    set_target_properties(crypto PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
+    target_include_directories(crypto INTERFACE "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/include")
+endif ()
+
+# ----------------------------------------------------------------
+# Target: zodiac (shared library = the Zygisk module)
+# ----------------------------------------------------------------
+add_library(zodiac SHARED ${ZODIAC_SRCS})
+
+target_compile_options(zodiac PRIVATE
+    -fvisibility=hidden
+    -fno-exceptions
+    -fno-rtti
+    ${THIRD_PARTY_WARN_OFF}
+)
+
+target_compile_features(zodiac PRIVATE cxx_std_20)
+
+target_link_libraries(zodiac
+    android
+    log
+    dl
+    GLESv3
+    EGL
+    z
+    ${CMAKE_DL_LIBS}
+)
+
+if (TARGET curl)
+    target_link_libraries(zodiac PRIVATE curl ssl crypto)
+endif ()
+
+# Hide all symbols by default; only exported entry points are visible
+set_target_properties(zodiac PROPERTIES
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+# Output name matches what Magisk expects
+set_target_properties(zodiac PROPERTIES
+    OUTPUT_NAME zodiac
+    PREFIX "lib"
+)
