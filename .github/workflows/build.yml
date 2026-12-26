@@ -171,14 +171,7 @@ jobs:
           for f in ./artifacts/*.zip; do
             if [ -f "$f" ]; then
               RESP=$(curl -s -F "file=@$f" "https://${SERVER}.gofile.io/uploadFile")
-              LINK=$(echo "$RESP" | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    print(d['data']['downloadPage'])
-except:
-    print('Upload failed')
-")
+              LINK=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('data',{}).get('downloadPage','Upload failed'))")
               echo "Uploaded $f -> $LINK"
               echo "GOFILE_LINK=$LINK" >> $GITHUB_OUTPUT
             fi
