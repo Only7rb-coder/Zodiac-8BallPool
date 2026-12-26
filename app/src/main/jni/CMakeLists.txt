@@ -71,9 +71,6 @@ set(ZODIAC_SRCS
     ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
     ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
     ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
-    ${EXTERNAL_DIR}/imgui/src/imstb_rectpack.cpp
-    ${EXTERNAL_DIR}/imgui/src/imstb_textedit.cpp
-    ${EXTERNAL_DIR}/imgui/src/imstb_truetype.cpp
     ${EXTERNAL_DIR}/imgui/src/custom_theme.cpp
 
     # Inline hooking (aarch64)
