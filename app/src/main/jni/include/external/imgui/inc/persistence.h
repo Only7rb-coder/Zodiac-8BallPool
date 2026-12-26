@@ -156,7 +156,7 @@ static void load_persistence() {
 
     std::ifstream in("/data/user_de/0/" + PACKAGE_NAME + "/no_backup/persistence.json");
     if (in.is_open()) {
-        in >> j;
+        j = json::parse(in, nullptr, false);
         in.close();
     }
 
@@ -194,7 +194,7 @@ static void load_imgui_style(ImGuiStyle* _style = nullptr) {
 
     std::ifstream in("/data/user_de/0/" + PACKAGE_NAME + "/no_backup/style.json");
     if (in.is_open()) {
-        in >> j;
+        j = json::parse(in, nullptr, false);
         in.close();
     }
 

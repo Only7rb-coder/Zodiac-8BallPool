@@ -119,7 +119,7 @@ static inline void SetMenuFontScale(float scale = 1.0f) {
 static void DrawHDText(ImDrawList* dl, ImVec2 pos, ImU32 col,
                         const char* text, float size = 1.0f) {
     if (!dl || !text) return;
-    dl->AddText(NULL, GetFontSize() * size, pos + ImVec2(1.0f, 1.0f),
+    dl->AddText(NULL, ImGui::GetFontSize() * size, pos + ImVec2(1.0f, 1.0f),
                 IM_COL32(0, 0, 0, 200), text);
-    dl->AddText(NULL, GetFontSize() * size, pos, col, text);
+    dl->AddText(NULL, ImGui::GetFontSize() * size, pos, col, text);
 }

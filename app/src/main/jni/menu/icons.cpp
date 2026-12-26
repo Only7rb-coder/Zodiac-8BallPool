@@ -10,6 +10,9 @@
 #include <cstdint>
 #include <cstddef>
 
+#define IMGUI_DEFINE_MATH_OPERATORS
+#include "external/imgui/src/imgui_internal.h"
+
 // OpenGL texture type used by asset headers.
 typedef unsigned int GLuint;
 
@@ -22,8 +25,6 @@ GLuint LoadTextureFromMemory(const unsigned char* data, size_t size);
 #include "icons/play_icon.h"
 #include "icons/q_icon.h"
 #include "icons/user_icon.h"
-#include "icons/play_on.h"
-#include "icons/play_off.h"
 #include "icons/8ball_pool_icon.h"
 #include "icons/login_assets.h"
 #include "icons/login_button_crops.h"
