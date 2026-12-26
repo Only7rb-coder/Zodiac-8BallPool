@@ -2,7 +2,7 @@
 
 #include "include/input.h"
 
-extern struct Candidate;
+struct Candidate;
 
 // g_CurrentCandidate / lastFailedCuePos / IsShotValid() are defined inside
 // namespace AutoPlay (game/inc/AutoPlay.h, included before this file via
@@ -149,7 +149,7 @@ struct PowerSlider {
                 this->state = ENDING;
             }
 
-            if (dynamic_bool["DebugTouch"]) {
+            if (persistent_bool["DebugTouch"]) {
                 ImDrawList* fg = ImGui::GetForegroundDrawList();
                 fg->AddCircleFilled(this->CurrentPos, 15.0f, IM_COL32(255, 255, 255, 100)); // Semi-transparent white circle
                 fg->AddCircle(this->CurrentPos, 15.0f, IM_COL32(255, 255, 255, 200), 0.0f, 2.0f); // White outline
@@ -192,7 +192,7 @@ struct PowerSlider {
                 End();
             }
 
-            if (dynamic_bool["DebugTouch"]) {
+            if (persistent_bool["DebugTouch"]) {
                 ImDrawList* fg = ImGui::GetForegroundDrawList();
                 fg->AddCircleFilled(this->CurrentPos, 15.0f, IM_COL32(255, 255, 255, 100));
                 fg->AddCircle(this->CurrentPos, 15.0f, IM_COL32(255, 255, 255, 200), 0.0f, 2.0f);

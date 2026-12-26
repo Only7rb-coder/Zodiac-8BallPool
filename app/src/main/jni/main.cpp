@@ -114,6 +114,42 @@ static bool IsTargetPackage(JNIEnv* env) {
 }
 
 // ---------------------------------------------------------------------------
+// Helper: resolve libmain.so base address from /proc/self/maps
+// ---------------------------------------------------------------------------
+static uintptr_t get8BPbase() {
+    FILE* f = fopen("/proc/self/maps", "r");
+    if (!f) return 0;
+    char line[512];
+    while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "libmain.so")) {
+            uintptr_t base = 0;
+            if (sscanf(line, "%lx", &base) == 1) {
+                fclose(f);
+                return base;
+            }
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+// --- Hook: setActiveVisualCue (gains access to sharedGameManager) ---
+DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
+    sharedGameManager = arg1;
+    return _setActiveVisualCue(arg1);
+}
+
+// --- Hook: StartMatch (required for AutoQueue / break detection) ---
+DEFINES(void, StartMatch, ptr arg1) {
+    return _StartMatch(arg1);
+}
+
+static void SetupSignalTraceHandler() {
+    // Placeholder for signal trace handler setup
+    LOGI("SetupSignalTraceHandler: no-op placeholder");
+}
+
+// ---------------------------------------------------------------------------
 // Hook installation (runs once in the target process)
 // ---------------------------------------------------------------------------
 static void InstallHooks() {
@@ -129,18 +165,11 @@ static void InstallHooks() {
     }
     LOGI("InstallHooks: libmain base = %p", (void*)libmain);
 
-    // --- Hook: setActiveVisualCue (gains access to sharedGameManager) ---
-    DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
-        sharedGameManager = arg1;
-        return _setActiveVisualCue(arg1);
-    }
-    HOOK(libmain + 0x2d911e0, setActiveVisualCue);
+    uintptr_t addr_setActiveVisualCue = libmain + 0x2d911e0;
+    HOOK(addr_setActiveVisualCue, setActiveVisualCue);
 
-    // --- Hook: StartMatch (required for AutoQueue / break detection) ---
-    DEFINES(void, StartMatch, ptr arg1) {
-        return _StartMatch(arg1);
-    }
-    HOOK(libmain + 0x3068c94, StartMatch);
+    uintptr_t addr_startMatch = libmain + 0x3068c94;
+    HOOK(addr_startMatch, StartMatch);
 
     // --- Hook: eglSwapBuffers (UI / ImGui render hook via xhook) ---
     xhook_clear();
@@ -206,16 +235,8 @@ public:
         LOGI("ZodiacModule::onLoad");
     }
 
-    void preAppSpecialize(zygisk::Api* api, zygisk::AppSpecializeArgs* args) override {
-        g_VM = nullptr;
+    void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
         JNIEnv* env = nullptr;
-        // We cannot safely get JNIEnv here reliably in preAppSpecialize;
-        // package check is deferred to postAppSpecialize where the app is
-        // partially specialized but still zygote-privileged.
-        (void)api;
-        (void)args;
-        LOGI("ZodiacModule::preAppSpecialize");
-    }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs* args) override {
         JNIEnv* env = nullptr;

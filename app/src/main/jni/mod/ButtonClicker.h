@@ -36,7 +36,7 @@ struct ButtonClicker {
 
             // NativeTouchesMove(this->TouchIndex, this->ClickPos.x, this->ClickPos.y);
 
-            if (dynamic_bool["DebugTouch"]) {
+            if (persistent_bool["DebugTouch"]) {
                 ImDrawList* fg = ImGui::GetForegroundDrawList();
                 fg->AddCircleFilled(this->ClickPos, 15.0f, IM_COL32(255, 255, 255, 100));
                 fg->AddCircle(this->ClickPos, 15.0f, IM_COL32(255, 255, 255, 200), 0.0f, 2.0f);

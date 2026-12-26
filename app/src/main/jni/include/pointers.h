@@ -5,6 +5,7 @@
 
 #include <csignal>
 #include <csetjmp>
+#include <cstdio>
 #include <cstdint>
 #include <string>
 #include <atomic>
