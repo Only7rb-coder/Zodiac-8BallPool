@@ -174,7 +174,7 @@ inline std::string getClipboard(JNIEnv *env = nullptr) {
     if (!activityThreadClass) { if (env->ExceptionCheck()) env->ExceptionClear(); return result; }
     jmethodID currentApplication = env->GetStaticMethodID(activityThreadClass, "currentApplication", "()Landroid/app/Application;");
     if (!currentApplication) { if (env->ExceptionCheck()) env->ExceptionClear(); env->DeleteLocalRef(activityThreadClass); return result; }
-    jobject application = env->CallObjectMethod(activityThreadClass, currentApplication);
+    jobject application = env->CallStaticObjectMethod(activityThreadClass, currentApplication);
     if (env->ExceptionCheck() || !application) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(activityThreadClass);
