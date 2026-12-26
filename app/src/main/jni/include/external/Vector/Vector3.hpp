@@ -81,7 +81,7 @@ struct Vector3 {
      */
     static inline float Distance(Vector3 a, Vector3 b);
 
-    static inline char ToChar(Vector3 a);
+    static inline std::string ToChar(Vector3 a);
 
     /**
      * Returns the dot product of two vectors.
@@ -297,7 +297,7 @@ struct Vector3 {
     inline struct Vector3& operator+=(const Vector3 rhs);
     inline struct Vector3& operator-=(const Vector3 rhs);
 
-    std::string to_string() { 
+    std::string to_string() {
     char buf[128];
     snprintf(buf, sizeof(buf), "%.2f, %.2f, %.2f", x, y, z);
     return std::string(buf);
@@ -305,7 +305,7 @@ struct Vector3 {
 std::string ToString() { return to_string(); }
 
     explicit operator bool () const { return x != 0 || y != 0 || z != 0; }
-    
+
     /**
      * Converts Vector3 to Vector2 by using x and y components.
      * @return: A new Vector2.
@@ -607,18 +607,8 @@ struct Vector3& Vector3::operator-=(const Vector3 rhs)
     return *this;
 }
 
-char Vector3::ToChar(Vector3 a) {
-    const char* x = (const char*)(int)a.x;
-    const char* y = (const char*)(int)a.y;
-    const char* z = (const char*)(int)a.z;
-    char buffer[25];
-    strncpy(buffer, x, sizeof(buffer));
-    strncpy(buffer, ", ", sizeof(buffer));
-    strncpy(buffer, y, sizeof(buffer));
-    strncpy(buffer, ", ", sizeof(buffer));
-    strncpy(buffer, z, sizeof(buffer));
-    strncpy(buffer, ", ", sizeof(buffer));
-    return buffer[25];
+inline std::string Vector3::ToChar(Vector3 a) {
+    return a.to_string();
 }
 
 Vector3 operator-(Vector3 rhs) { return rhs * -1; }
