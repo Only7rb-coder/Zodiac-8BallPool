@@ -40,10 +40,8 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          api-level: ${{ env.COMPILE_SDK }}
-          target: android-${{ env.COMPILE_SDK }}
-          build-tools: '35.0.0'
-          platform-tools: 'latest'
+          accept-android-sdk-licenses: true
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
       - name: Install NDK & CMake
         run: |
@@ -109,10 +107,8 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          api-level: ${{ env.COMPILE_SDK }}
-          target: android-${{ env.COMPILE_SDK }}
-          build-tools: '35.0.0'
-          platform-tools: 'latest'
+          accept-android-sdk-licenses: true
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
       - name: Install NDK & CMake
         run: |
