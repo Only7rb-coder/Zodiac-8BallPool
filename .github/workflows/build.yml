@@ -43,6 +43,7 @@ jobs:
           api-level: ${{ env.COMPILE_SDK }}
           target: android-${{ env.COMPILE_SDK }}
           build-tools: '35.0.0'
+          platform-tools: 'latest'
 
       - name: Install NDK & CMake
         run: |
@@ -111,6 +112,7 @@ jobs:
           api-level: ${{ env.COMPILE_SDK }}
           target: android-${{ env.COMPILE_SDK }}
           build-tools: '35.0.0'
+          platform-tools: 'latest'
 
       - name: Install NDK & CMake
         run: |
