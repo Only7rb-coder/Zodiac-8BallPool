@@ -4,7 +4,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
+#include <pthread.h>
 #include <thread>
 #include <utility>
 #include "json/json.hpp"
@@ -63,10 +65,14 @@ int Integer(const json& object, const char* key, int fallback) {
     if (!object.is_object()) return fallback;
     const auto it = object.find(key);
     if (it == object.end() || it->is_null()) return fallback;
-    try {
-        if (it->is_number()) return it->get<int>();
-        if (it->is_string()) return std::stoi(it->get<std::string>());
-    } catch (...) {}
+    if (it->is_number()) return it->get<int>();
+    if (it->is_string()) {
+        const std::string value = it->get<std::string>();
+        char* end = nullptr;
+        long result = std::strtol(value.c_str(), &end, 10);
+        if (end != value.c_str() && *end == '\0')
+            return static_cast<int>(result);
+    }
     return fallback;
 }
 
@@ -276,11 +282,7 @@ bool FetchOnce() {
 void PollWorker() {
     for (;;) {
         g_refreshRequested.store(false);
-        try {
-            FetchOnce(); // Keep the last known good panel state across transient network failures.
-        } catch (...) {
-            SetConnectionError("Unexpected error while reading panel settings");
-        }
+        FetchOnce(); // Keep the last known good panel state across transient network failures.
         std::unique_lock<std::mutex> lock(g_waitMutex);
         g_waitCondition.wait_for(lock, std::chrono::seconds(kPollSeconds), [] {
             return g_refreshRequested.load();
@@ -292,11 +294,16 @@ void PollWorker() {
 void QpRemotePanelStart() {
     bool expected = false;
     if (!g_started.compare_exchange_strong(expected, true)) return;
-    try {
-        std::thread(PollWorker).detach();
-    } catch (...) {
+    pthread_t t;
+    int rc = pthread_create(&t, nullptr, [](void* arg) -> void* {
+        PollWorker();
+        return nullptr;
+    }, nullptr);
+    if (rc != 0) {
         SetConnectionError("Unable to start panel polling thread");
         g_started.store(false);
+    } else {
+        pthread_detach(t);
     }
 }
 

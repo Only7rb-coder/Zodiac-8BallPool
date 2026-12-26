@@ -6,52 +6,49 @@
 // unit. This slashes compile time and binary bloat.
 // ============================================================================
 
-#pragma once
+// Minimum forward declarations before including asset headers.
+#include <cstdint>
+#include <cstddef>
 
-// Core icon assets (included once, external linkage)
-#include "icons/logo.h"           // logo_png
-#include "icons/draw_icon.h"      // draw_icon_png
-#include "icons/play_icon.h"      // play_icon_png
-#include "icons/q_icon.h"         // q_icon_png
-#include "icons/user_icon.h"      // user_icon_png
-#include "icons/play_on.h"        // play_on_png
-#include "icons/play_off.h"       // play_off_png
-#include "icons/8ball_pool_icon.h"// qp_8ball_pool_icon_jpg
-#include "icons/login_assets.h"   // user_png, lock_png, eye_png, ...
-#include "icons/login_button_crops.h" // login_button_png, ...
-#include "icons/premium/premium_ui_assets.h"
+// OpenGL texture type used by asset headers.
+typedef unsigned int GLuint;
 
-// UI icon atlas (inline definitions -> moved here as extern)
-// These were `inline const unsigned char ...[]` in ui_icon_assets.h.
-// Declaring them extern and defining here avoids ODR issues.
+// Texture loader declared in imgui.h (defined inline there).
+GLuint LoadTextureFromMemory(const unsigned char* data, size_t size);
+
+// Core icon assets (included once, external linkage).
+#include "icons/logo.h"
+#include "icons/draw_icon.h"
+#include "icons/play_icon.h"
+#include "icons/q_icon.h"
+#include "icons/user_icon.h"
+#include "icons/play_on.h"
+#include "icons/play_off.h"
+#include "icons/8ball_pool_icon.h"
+#include "icons/login_assets.h"
+#include "icons/login_button_crops.h"
+
+// UI icon atlas (inline definitions from ui_icon_assets.h are included once
+// here so the symbols exist in this TU; extern declarations below let other
+// TUs link against them).
 #include "ui_icon_assets.h"
 
-// Pirate asset (static in header -> define once here)
+// Pirate asset.
 #include "pirate_png.h"
 
-// Expose the icon data with C linkage so menu code can reference it.
-// The actual symbols are defined by the headers above (static/inline).
-// We re-declare as extern so other TUs can link against them.
-
-// logo.h
+// Expose the icon data so menu code can reference it.
+// The actual symbols are defined by the headers above.
 extern const unsigned char logo_png[];
-// draw_icon.h
 extern const unsigned char draw_icon_png[];
-// play_icon.h
 extern const unsigned char play_icon_png[];
-// q_icon.h
 extern const unsigned char q_icon_png[];
-// user_icon.h
 extern const unsigned char user_icon_png[];
-// play_on.h / play_off.h (note: naming is swapped in original headers)
 extern const unsigned char play_on_png[];
 extern const unsigned char play_off_png[];
-// 8ball_pool_icon.h
 extern const unsigned char qp_8ball_pool_icon_jpg[];
-// pirate_png.h
 extern const unsigned char pirate_png[];
 
-// ui_icon_assets.h symbols (declare the ones used by menu code)
+// ui_icon_assets.h symbols (declare the ones used by menu code).
 extern const unsigned char qp_ui_icon_draw_aim_png[];
 extern const unsigned char qp_ui_icon_autoplay_png[];
 extern const unsigned char qp_ui_icon_settings_gear_png[];

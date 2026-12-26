@@ -1,13 +1,13 @@
 #pragma once
 // ============================================================================
-// include/features.h — Feature toggle definitions (bool / float / int / color)
+// include/zodiac_feature_flags.h — Feature toggle definitions (bool / float / int / color)
 // ============================================================================
 
 #include <map>
 #include <string>
 #include <cstdint>
 
-#include "include/includes.h"
+#include "includes.h"
 #include "zodiac/logger.h"
 
 // Boolean feature flags (default off unless noted)
