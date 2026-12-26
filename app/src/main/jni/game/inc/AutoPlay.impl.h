@@ -1,3 +1,4 @@
+#pragma once
 #include "AutoPlay.h"
 #include "game/GameManager.h"
 #include "Prediction.h"
