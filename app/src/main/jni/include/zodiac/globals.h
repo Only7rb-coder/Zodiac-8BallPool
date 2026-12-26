@@ -1,7 +1,5 @@
 #pragma once
-// ============================================================================
-// zodiac/globals.h — Process-wide global state (declared here, defined in main.cpp)
-// ============================================================================
+// Process-wide global state declared here and defined in main.cpp.
 
 #include <string>
 #include <atomic>
@@ -10,40 +8,37 @@
 
 #include "zodiac/types.h"
 
-// The package name of the target process (set at runtime from /proc/self/cmdline)
+// The legacy game offsets and object layouts in this tree are not verified
+// against the installed game. Keep every legacy game-memory, automation, and
+// inline-hook path disabled unless a maintainer deliberately supplies and
+// validates a version-specific profile. Rendering injection does not depend on
+// this switch and remains available for diagnostics.
+#ifndef ZODIAC_ENABLE_LEGACY_GAME_CODE
+#define ZODIAC_ENABLE_LEGACY_GAME_CODE 0
+#endif
+
 extern std::string PACKAGE_NAME;
-
-// Base address of libmain.so (8 Ball Pool's main library)
 extern uintptr_t libmain;
-
-// Base address of libanogs.so
 extern uintptr_t libanogs;
-
-// Base address of libintl.so
 extern uintptr_t libintl;
 
-// Screen dimensions
 extern int Width;
 extern int Height;
 extern int Orientation;
-
-// Screen center
 extern Point2D screenCenter;
-
-// Input / ImGui state
 extern bool bOnInputEvent;
 extern bool bImguiSetup;
-
-// Login gate — set once keylogin succeeds; gates whether the real menu renders
 extern bool logged_in;
 
-// XOR key used to obscure offsets in transit (client-side obfuscation only)
-constexpr uint64_t XOR_KEY = 0x9E3779B97F4A7C15ULL;
+// Written by the legacy setActiveVisualCue hook and read only when the legacy
+// profile is explicitly enabled. The hook must never write GameManager itself
+// while the render thread is reading it.
+extern std::atomic<uintptr_t> g_gameManagerInstance;
+extern std::atomic<bool> g_renderHookReady;
 
-// Expiry time from license server (read by menu for live timer)
+constexpr uint64_t XOR_KEY = 0x9E3779B97F4A7C15ULL;
 extern std::atomic<long long> g_ExpiryTime;
 
-// Scrambled offset vault (populated by keylogin after successful auth)
 struct ScrambledVault {
     uint64_t v[16] = {0};
     bool is_loaded = false;
