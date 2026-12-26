@@ -56,17 +56,17 @@ using namespace std;
 //   HOOK(address, func)  — installs an inline hook, saving original as _func
 // ---------------------------------------------------------------------------
 #define HOOK(pointer, func) ({                                                   \
-    bool _hooked = false;                                                        \
-    if (pointer) {                                                               \
-        if (!_##func && pointer != reinterpret_cast<void*>(func)) {              \
-            _##func = reinterpret_cast<decltype(_##func)>(pointer);              \
-            pointer = reinterpret_cast<void*>(func);                             \
-            _hooked = true;                                                      \
-        } else {                                                                 \
-            _hooked = true;                                                      \
-        }                                                                        \
-    }                                                                            \
-    _hooked;                                                                     \
+    const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);          \
+    bool _hooked = false;                                                          \
+    if (_hook_address) {                                                           \
+        if (!_##func && _hook_address != reinterpret_cast<uintptr_t>(func)) {      \
+            _##func = reinterpret_cast<decltype(_##func)>(_hook_address);          \
+            _hooked = true;                                                        \
+        } else {                                                                   \
+            _hooked = true;                                                        \
+        }                                                                          \
+    }                                                                              \
+    _hooked;                                                                       \
 })
 
 // ---------------------------------------------------------------------------
