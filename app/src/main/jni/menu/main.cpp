@@ -8,6 +8,7 @@
 #include "menu.h"
 #include "include/input.h"
 #include "include/pointers.h"
+#include "zodiac/safety.h"
 
 #include <android/log.h>
 #include <EGL/egl.h>
@@ -149,25 +150,30 @@ void DrawESP(ImDrawList* draw) {
     // Guard: libmain must be resolved before reading any game offsets.
     if (!libmain) return;
 
-    // Break predictor (only when browsing 1v1 tables)
-    sharedUserInfo = F(ptr, libmain + 0x4e9feb8);
-    sharedMainManager = F(ptr, libmain + 0x4dde3e0);
-    sharedMenuManager = F(ptr, libmain + 0x4dfe838);
+    // Use safe_read_memory with sigsetjmp protection — invalid offsets
+    // won't crash the game; they just return 0.
+    sharedUserInfo = safe_read_memory<uintptr_t>(libmain + 0x4e9feb8, 0);
+    sharedMainManager = safe_read_memory<uintptr_t>(libmain + 0x4dde3e0, 0);
+    sharedMenuManager = safe_read_memory<uintptr_t>(libmain + 0x4dfe838, 0);
 
     if (sharedMainManager && sharedMenuManager) {
         // UpdateAllTablesBreakProb();
         // DrawBreakPredictor(draw);
     }
 
-    if (!sharedGameManager) return;
+    if (!sharedGameManager || !sharedGameManager.operator bool()) return;
 
     Table table = sharedGameManager.mTable;
-    if (!table) return;
+    if (!table.operator bool()) return;
 
     auto visualCue = sharedGameManager.mVisualCue();
+    if (!visualCue.operator bool()) {
+        // VisualCue not available — skip AutoPlay to avoid crash
+        return;
+    }
     (void)visualCue;
 
-    // AutoPlay update (aim assist / auto-play)
+    // AutoPlay update (aim assist / auto-play) — guarded by valid game state
     AutoPlay::Update();
 }
 

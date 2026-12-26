@@ -1,12 +1,15 @@
 #pragma once
 
+#include <imgui/imgui.h>
+
+#include "zodiac/safety.h"
+
 bool bTouchFromOutsideImGui = false;
 
 #include "java.h"
-#include "external/imgui/src/imgui.h"
 
 DEFINES(void, nativeTouchesBegin, JNIEnv* env, jobject obj, jint i, float x, float y, jboolean isObscured, jboolean isPartiallyObscured) {
-    // LOGI("nativeTouchesBegin %d %f %f %d %d", i, x, y, isObscured, isPartiallyObscured);
+    if (!_nativeTouchesBegin) return;
     if (!bImguiSetup) return _nativeTouchesBegin(env, obj, i, x, y, isObscured, isPartiallyObscured);
 
     if (i == 0) {
@@ -14,16 +17,14 @@ DEFINES(void, nativeTouchesBegin, JNIEnv* env, jobject obj, jint i, float x, flo
         io.MouseDown[i] = true;
         io.MousePos = ImVec2(x, y);
 
-        bTouchFromOutsideImGui = !::IsPointOverAnyWindow(ImVec2(x, y));
-        // LOGI("bTouchFromOutsideImGui %d", bTouchFromOutsideImGui);
+        bTouchFromOutsideImGui = !safe_is_point_over_any_window({x, y});
     }
 
-    // if (selector.IsActive()) return;
     if (bTouchFromOutsideImGui) return _nativeTouchesBegin(env, obj, i, x, y, isObscured, isPartiallyObscured);
 }
 
 DEFINES(void, nativeTouchesEnd, JNIEnv* env, jobject obj, jint i, float x, float y, jboolean isObscured, jboolean isPartiallyObscured) {
-    // LOGI("nativeTouchesEnd %d %f %f %d %d", i, x, y, isObscured, isPartiallyObscured);
+    if (!_nativeTouchesEnd) return;
     if (!bImguiSetup) return _nativeTouchesEnd(env, obj, i, x, y, isObscured, isPartiallyObscured);
     
     if (i == 0) {
@@ -34,11 +35,11 @@ DEFINES(void, nativeTouchesEnd, JNIEnv* env, jobject obj, jint i, float x, float
         else return;
     }
     
-    // if (selector.IsActive()) return;
     return _nativeTouchesEnd(env, obj, i, x, y, isObscured, isPartiallyObscured);
 }
 
 DEFINES(void, nativeTouchesMove, JNIEnv* env, jobject obj, jintArray ids, jfloatArray xs, jfloatArray ys, jboolean isObscured, jboolean isPartiallyObscured) {
+    if (!_nativeTouchesMove) return;
     jsize length = env->GetArrayLength(ids);
     if (!bImguiSetup || length <= 0) return _nativeTouchesMove(env, obj, ids, xs, ys, isObscured, isPartiallyObscured);
 
@@ -46,11 +47,16 @@ DEFINES(void, nativeTouchesMove, JNIEnv* env, jobject obj, jintArray ids, jfloat
     jfloat* x_elements = env->GetFloatArrayElements(xs, NULL);
     jfloat* y_elements = env->GetFloatArrayElements(ys, NULL);
     
+    if (!id_elements || !x_elements || !y_elements) {
+        if (id_elements) env->ReleaseIntArrayElements(ids, id_elements, JNI_ABORT);
+        if (x_elements) env->ReleaseFloatArrayElements(xs, x_elements, JNI_ABORT);
+        if (y_elements) env->ReleaseFloatArrayElements(ys, y_elements, JNI_ABORT);
+        return _nativeTouchesMove(env, obj, ids, xs, ys, isObscured, isPartiallyObscured);
+    }
+    
     int i = id_elements[0];
     float x = x_elements[0], y = y_elements[0];
-
-    // LOGI("nativeTouchesMove %d %f %f %d %d", i, x, y, isObscured, isPartiallyObscured);
-
+    
     env->ReleaseIntArrayElements(ids, id_elements, JNI_ABORT);
     env->ReleaseFloatArrayElements(xs, x_elements, JNI_ABORT);
     env->ReleaseFloatArrayElements(ys, y_elements, JNI_ABORT);
@@ -60,29 +66,32 @@ DEFINES(void, nativeTouchesMove, JNIEnv* env, jobject obj, jintArray ids, jfloat
         io.MousePos = ImVec2(x, y);
     }
     
-    // if (selector.IsActive()) return;
     if (bTouchFromOutsideImGui) return _nativeTouchesMove(env, obj, ids, xs, ys, isObscured, isPartiallyObscured);
 }
 
 void NativeTouchesBegin(int idx, float x, float y) {
-    // LOGI("NativeTouchesBegin %d %f %f", idx, x, y);
+    if (!_nativeTouchesBegin) return;
     _nativeTouchesBegin(GetJNIEnv(), nullptr, idx, x, y, false, false);
 }
 
 void NativeTouchesEnd(int idx, float x, float y) {
-    // LOGI("NativeTouchesEnd %d %f %f", idx, x, y);
+    if (!_nativeTouchesEnd) return;
     _nativeTouchesEnd(GetJNIEnv(), nullptr, idx, x, y, false, false);
 }
 
 void NativeTouchesMove(int idx, float x, float y) {
-    // LOGI("NativeTouchesMove %d %f %f", idx, x, y);
+    if (!_nativeTouchesMove) return;
     JNIEnv* env = GetJNIEnv();
+    if (!env) return;
 
     jintArray ids = env->NewIntArray(1);
+    if (!ids) return;
     env->SetIntArrayRegion(ids, 0, 1, &idx);
     jfloatArray xs = env->NewFloatArray(1);
+    if (!xs) { env->DeleteLocalRef(ids); return; }
     env->SetFloatArrayRegion(xs, 0, 1, &x);
     jfloatArray ys = env->NewFloatArray(1);
+    if (!ys) { env->DeleteLocalRef(ids); env->DeleteLocalRef(xs); return; }
     env->SetFloatArrayRegion(ys, 0, 1, &y);
     
     _nativeTouchesMove(env, nullptr, ids, xs, ys, false, false);

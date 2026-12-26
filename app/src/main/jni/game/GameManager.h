@@ -87,4 +87,4 @@ struct GameManager : Class {
     operator bool() { return instance && isInstanceOf("GameManager"); }
 };
 
-static GameManager sharedGameManager;
+extern GameManager sharedGameManager;

@@ -64,6 +64,9 @@ set(ZODIAC_SRCS
     mod/remote_panel.cpp
     menu/icons.cpp
 
+    # Safety / utility implementations (prevents linker errors, adds crash guards)
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/zodiac/game_utils.cpp
+
     # Image UI (Dear ImGui)
     # Unity translation unit: includes ImGui core, backends, and custom theme.
     ${EXTERNAL_DIR}/imgui/imgui.cpp
@@ -151,8 +154,8 @@ set_target_properties(zodiac PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-# Output name matches what Magisk expects
+# Output name must match module.prop id so Zygisk finds it: zygisk/<abi>/libzodiac8bp.so
 set_target_properties(zodiac PROPERTIES
-    OUTPUT_NAME zodiac
+    OUTPUT_NAME zodiac8bp
     PREFIX "lib"
 )

@@ -51,6 +51,7 @@ struct PowerSlider {
     }
 
     void End() {
+        if (!sharedGameManager || !sharedGameManager.mVisualCue()) { this->Active = false; this->state = IDLE; return; }
         LOGI("ending at power %f", sharedGameManager.mVisualCue().getShotPower(true));
         NativeTouchesEnd(this->TouchIndex, this->CurrentPos.x, this->CurrentPos.y);
         this->Active = false;
@@ -60,7 +61,11 @@ struct PowerSlider {
     }
 
     void Cancel() {
-        LOGI("Canceling power slider at power %f", sharedGameManager.mVisualCue().getShotPower(true));
+        if (!sharedGameManager || !sharedGameManager.mVisualCue()) {
+            LOGW("PowerSlider::Cancel: sharedGameManager or VisualCue invalid");
+        } else {
+            LOGI("Canceling power slider at power %f", sharedGameManager.mVisualCue().getShotPower(true));
+        }
         // NativeTouchesMove(this->TouchIndex, this->StartPos.x, this->StartPos.y);
         // this->End();
         this->EndPos = this->CurrentPos; // Use EndPos as start of return animation

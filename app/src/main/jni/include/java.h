@@ -10,7 +10,7 @@
 
 extern JavaVM* VM;
 
-inline string GetClassName(JNIEnv* env, jclass clazz) {
+string GetClassName(JNIEnv* env, jclass clazz) {
     jclass classClass = env->FindClass("java/lang/Class");
     if (!classClass) {
         LOGE("Failed to find Class class");
@@ -35,12 +35,12 @@ inline string GetClassName(JNIEnv* env, jclass clazz) {
     return className;
 }
 
-inline string GetClassName(JNIEnv* env, jobject object) {
+string GetClassName(JNIEnv* env, jobject object) {
     jclass objectClass = env->GetObjectClass(object);
     return GetClassName(env, objectClass);
 }
 
-inline string GetMethodName(JNIEnv* env, jobject method) {
+string GetMethodName(JNIEnv* env, jobject method) {
     jclass methodClass = env->FindClass("java/lang/reflect/Method");
     if (!methodClass) {
         LOGE("Failed to find Method class");
@@ -65,48 +65,144 @@ inline string GetMethodName(JNIEnv* env, jobject method) {
     return methodName;
 }
 
-inline jclass FindClass(JNIEnv* env, const char* name) {
+jclass FindClass(JNIEnv* env, const char* name) {
+    if (!env || !name) return nullptr;
+
     jclass activityThreadClass = env->FindClass("android/app/ActivityThread");
     if (!activityThreadClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
         LOGE("Failed to find ActivityThread class");
         return nullptr;
     }
     
     jmethodID currentActivityThreadMethod = env->GetStaticMethodID(activityThreadClass, "currentActivityThread", "()Landroid/app/ActivityThread;");
-    jobject activityThread = env->CallStaticObjectMethod(activityThreadClass, currentActivityThreadMethod);
+    if (!currentActivityThreadMethod) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
     
-    while (!activityThread) {
+    jobject activityThread = env->CallStaticObjectMethod(activityThreadClass, currentActivityThreadMethod);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); env->DeleteLocalRef(activityThreadClass); return nullptr; }
+    
+    // Bounded retry: try up to 10 times over 1 second
+    int retries = 0;
+    while (!activityThread && retries < 10) {
         sleepm(100);
         activityThread = env->CallStaticObjectMethod(activityThreadClass, currentActivityThreadMethod);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); }
+        retries++;
+    }
+    
+    if (!activityThread) {
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
     }
     
     jmethodID getApplicationMethod = env->GetMethodID(activityThreadClass, "getApplication", "()Landroid/app/Application;");
-    jobject application = env->CallObjectMethod(activityThread, getApplicationMethod);
-    
-    if (!application) {
-        LOGE("Failed to get application context");
+    if (!getApplicationMethod) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
         return nullptr;
     }
     
-    jmethodID getClassLoaderMethod = env->GetMethodID(env->FindClass("android/content/Context"), "getClassLoader", "()Ljava/lang/ClassLoader;");
+    jobject application = env->CallObjectMethod(activityThread, getApplicationMethod);
+    if (env->ExceptionCheck() || !application) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
+    
+    jclass contextClass = env->FindClass("android/content/Context");
+    if (!contextClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
+    
+    jmethodID getClassLoaderMethod = env->GetMethodID(contextClass, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    if (!getClassLoaderMethod) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(contextClass);
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
+    
     jobject classLoader = env->CallObjectMethod(application, getClassLoaderMethod);
+    if (env->ExceptionCheck() || !classLoader) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(contextClass);
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
     
     jclass classLoaderClass = env->FindClass("java/lang/ClassLoader");
+    if (!classLoaderClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(classLoader);
+        env->DeleteLocalRef(contextClass);
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
+    
     jmethodID loadClassMethod = env->GetMethodID(classLoaderClass, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    if (!loadClassMethod) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(classLoaderClass);
+        env->DeleteLocalRef(classLoader);
+        env->DeleteLocalRef(contextClass);
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
     
     jstring className = env->NewStringUTF(name);
+    if (!className) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(classLoaderClass);
+        env->DeleteLocalRef(classLoader);
+        env->DeleteLocalRef(contextClass);
+        env->DeleteLocalRef(application);
+        env->DeleteLocalRef(activityThread);
+        env->DeleteLocalRef(activityThreadClass);
+        return nullptr;
+    }
+    
     jclass clazz = (jclass)env->CallObjectMethod(classLoader, loadClassMethod, className);
     env->DeleteLocalRef(className);
     
-    if (!clazz) {
-        LOGE("Failed to find class!");
+    env->DeleteLocalRef(classLoaderClass);
+    env->DeleteLocalRef(classLoader);
+    env->DeleteLocalRef(contextClass);
+    env->DeleteLocalRef(application);
+    env->DeleteLocalRef(activityThread);
+    env->DeleteLocalRef(activityThreadClass);
+    
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        if (clazz) env->DeleteLocalRef(clazz);
         return nullptr;
     }
-
+    
+    if (!clazz) {
+        LOGE("Failed to find class: %s", name);
+    }
+    
     return clazz;
 }
 
-inline void __ORIENTATION__() {
+void __ORIENTATION__() {
     LOGI("Orientation monitor thread started");
     
     if (!VM) {
@@ -127,33 +223,63 @@ inline void __ORIENTATION__() {
     }
 
     auto activityThreadClass = env->FindClass("android/app/ActivityThread");
+    if (!activityThreadClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        LOGE("Failed to find ActivityThread class");
+        if (getEnvResult == JNI_EDETACHED) VM->DetachCurrentThread();
+        return;
+    }
     auto sCurrentActivityThreadField = env->GetStaticFieldID(activityThreadClass, "sCurrentActivityThread", "Landroid/app/ActivityThread;");
-    auto sCurrentActivityThread = env->GetStaticObjectField(activityThreadClass, sCurrentActivityThreadField);
     auto mInitialApplicationField = env->GetFieldID(activityThreadClass, "mInitialApplication", "Landroid/app/Application;");
-    auto mInitialApplication = env->GetObjectField(sCurrentActivityThread, mInitialApplicationField);
 
     auto contextClass = env->FindClass("android/content/Context");
     auto getSystemServiceMethod = env->GetMethodID(contextClass, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;");
     auto windowServiceStr = env->NewStringUTF("window");
-    auto windowManager = env->CallObjectMethod(mInitialApplication, getSystemServiceMethod, windowServiceStr);
-
-    auto windowManagerClass = env->FindClass("android/view/WindowManager");
-    auto getDefaultDisplayMethod = env->GetMethodID(windowManagerClass, "getDefaultDisplay", "()Landroid/view/Display;");
-    auto display = env->CallObjectMethod(windowManager, getDefaultDisplayMethod);
-
-    auto displayClass = env->FindClass("android/view/Display");
-    auto getRotationMethod = env->GetMethodID(displayClass, "getRotation", "()I");
 
     LOGI("Orientation monitor thread working");
 
-    while (true) {
+    int consecutive_failures = 0;
+    while (consecutive_failures < 100) {
+        auto sCurrentActivityThread = env->GetStaticObjectField(activityThreadClass, sCurrentActivityThreadField);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        if (!sCurrentActivityThread) { consecutive_failures++; sleep(1); continue; }
+        
+        auto mInitialApplication = env->GetObjectField(sCurrentActivityThread, mInitialApplicationField);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        if (!mInitialApplication) { consecutive_failures++; sleep(1); continue; }
+        
+        auto windowManager = env->CallObjectMethod(mInitialApplication, getSystemServiceMethod, windowServiceStr);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        if (!windowManager) { consecutive_failures++; sleep(1); continue; }
+        
+        auto windowManagerClass = env->FindClass("android/view/WindowManager");
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        auto getDefaultDisplayMethod = env->GetMethodID(windowManagerClass, "getDefaultDisplay", "()Landroid/view/Display;");
+        auto display = env->CallObjectMethod(windowManager, getDefaultDisplayMethod);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        if (!display) { consecutive_failures++; sleep(1); continue; }
+        
+        auto displayClass = env->FindClass("android/view/Display");
+        auto getRotationMethod = env->GetMethodID(displayClass, "getRotation", "()I");
+        
         Orientation = env->CallIntMethod(display, getRotationMethod);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); consecutive_failures++; sleep(1); continue; }
+        
+        consecutive_failures = 0;
         sleep(1);
     }
+    
+    LOGW("Orientation monitor thread exiting after too many failures");
+    if (getEnvResult == JNI_EDETACHED) VM->DetachCurrentThread();
 }
 
 
-inline std::string getClipboard(JNIEnv *env = nullptr) {
+std::string getClipboard(JNIEnv *env = nullptr) {
     if (!VM) return "";
 
     if (!env) {
@@ -228,7 +354,7 @@ inline std::string getClipboard(JNIEnv *env = nullptr) {
     return result;
 }
 
-inline std::string getAndroidID(JNIEnv *env = nullptr) {
+std::string getAndroidID(JNIEnv *env = nullptr) {
     if (!VM) return "";
 
     if (!env) {
@@ -286,7 +412,7 @@ inline std::string getAndroidID(JNIEnv *env = nullptr) {
 }
 
 
-inline JNIEnv* GetJNIEnv() {
+JNIEnv* GetJNIEnv() {
     JNIEnv* env;
     jint getEnvResult = VM->GetEnv((void**)&env, JNI_VERSION_1_6);
     if (getEnvResult == JNI_EDETACHED) {
