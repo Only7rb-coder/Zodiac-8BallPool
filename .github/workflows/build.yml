@@ -197,15 +197,19 @@ jobs:
     if: failure()
     steps:
       - name: Generate failure report
+        env:
+          SHORT_SHA: ${{ needs.build.outputs.short_sha }}
         run: |
           python3 << 'PYEOF'
           from datetime import datetime
+          import os
           now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+          short_sha = os.environ.get("SHORT_SHA", "unknown")
           report = [
             "=" * 70,
             "  ZODIAC 8 BALL POOL — BUILD FAILURE REPORT",
             f"  Date: {now}",
-            f"  SHA: ${{{{ needs.build.outputs.short_sha }}}}",
+            f"  SHA: {short_sha}",
             "=" * 70,
             "",
             "Check the build logs above for details.",
