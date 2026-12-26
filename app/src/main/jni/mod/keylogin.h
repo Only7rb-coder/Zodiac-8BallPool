@@ -371,50 +371,11 @@ int64_t getAdjustedTime() {
 int64_t parseDateTimeToTimestamp(const std::string& dateStr) {
     if (dateStr.empty() || dateStr == "N/A") return 0;
 
-    try {
-        size_t endPos;
-        int64_t ts = std::stoll(dateStr, &endPos);
-        if (endPos == dateStr.length()) return ts;
-    } catch (...) {}
-
-    int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
-    if (sscanf(dateStr.c_str(), "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
-        struct tm tmg = {};
-        tmg.tm_year = y - 1900;
-        tmg.tm_mon  = mo - 1;
-        tmg.tm_mday = d;
-        tmg.tm_hour = h;
-        tmg.tm_min  = mi;
-        tmg.tm_sec  = s;
-        tmg.tm_isdst = -1;
-        return (int64_t)mktime(&tmg);
-    }
-
-    if (sscanf(dateStr.c_str(), "%d/%d/%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
-        struct tm tmg = {};
-        tmg.tm_year = y - 1900;
-        tmg.tm_mon  = mo - 1;
-        tmg.tm_mday = d;
-        tmg.tm_hour = h;
-        tmg.tm_min  = mi;
-        tmg.tm_sec  = s;
-        tmg.tm_isdst = -1;
-        return (int64_t)mktime(&tmg);
-    }
-
-    if (sscanf(dateStr.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
-        struct tm tmg = {};
-        tmg.tm_year = y - 1900;
-        tmg.tm_mon  = mo - 1;
-        tmg.tm_mday = d;
-        tmg.tm_hour = h;
-        tmg.tm_min  = mi;
-        tmg.tm_sec  = s;
-        tmg.tm_isdst = -1;
-        return (int64_t)mktime(&tmg);
-    }
-
-    return 0;
+    char* end = nullptr;
+    long long result = std::strtoll(dateStr.c_str(), &end, 10);
+    if (end == dateStr.c_str() || *end != '\0')
+        return 0;
+    return (int64_t)result;
 }
 
 // ============================================
@@ -716,7 +677,7 @@ void maybeRevalidateKey(const std::string& username,
 
     if (elapsed >= 60) {
         g_last_revalidate_time = now;
-        auto* ctx = new RevalidateCtx{std::move(u), std::move(p), std::move(h)};
+        auto* ctx = new RevalidateCtx{std::move(username), std::move(password), std::move(hwid)};
         pthread_t t;
         pthread_create(&t, nullptr, revalidate_thread, ctx);
         pthread_detach(t);

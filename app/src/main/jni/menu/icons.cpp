@@ -43,8 +43,6 @@ extern const unsigned char draw_icon_png[];
 extern const unsigned char play_icon_png[];
 extern const unsigned char q_icon_png[];
 extern const unsigned char user_icon_png[];
-extern const unsigned char play_on_png[];
-extern const unsigned char play_off_png[];
 extern const unsigned char qp_8ball_pool_icon_jpg[];
 extern const unsigned char pirate_png[];
 

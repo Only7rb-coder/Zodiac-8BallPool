@@ -6,7 +6,7 @@ struct MatchInfo {
     int32_t arg10, arg11;
 } lastMatchInfo;
 
-DEFINE(void*, StartMatch, ptr arg1, int64_t arg2, string arg3, int64_t arg4, int32_t arg5, int32_t arg6, int64_t arg7, int32_t arg8, char arg9, int32_t arg10, int32_t arg11) {
+DEFINES(void*, StartMatch, ptr arg1, int64_t arg2, string arg3, int64_t arg4, int32_t arg5, int32_t arg6, int64_t arg7, int32_t arg8, char arg9, int32_t arg10, int32_t arg11) {
     LOGI("StartMatch");
 
     LOGI("Tier %s", arg3.c_str());
@@ -96,7 +96,7 @@ void StartLastMatch() {
     }
 }
 
-DEFINE(int64_t, popMenuState, int64_t arg1, int64_t arg2, int32_t arg3, int64_t arg4) {
+DEFINES(int64_t, popMenuState, int64_t arg1, int64_t arg2, int32_t arg3, int64_t arg4) {
     LOGI("popMenuState arg1 %p, arg2 %p, arg3 %d, arg4 %p", arg1, arg2, arg3, arg4);
     return _popMenuState(arg1, arg2, arg3, arg4);
 }
