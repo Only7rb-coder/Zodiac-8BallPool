@@ -1,3 +1,4 @@
+#pragma once
 #include "game/Foundation.h"
 #include "game/Types.h"
 #include "game/CCNode.h"
