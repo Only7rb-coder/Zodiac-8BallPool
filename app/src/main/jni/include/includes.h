@@ -57,26 +57,43 @@ using namespace std;
 //
 //   HOOK(address, func)  — installs an inline hook, saving original as _func
 // ---------------------------------------------------------------------------
+#if defined(__aarch64__)
 #define HOOK(pointer, func) ({                                                   \
+    const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
     bool _hooked = false;                                                        \
-    if (pointer) {                                                               \
-        if (!_##func) {                                                          \
-            _##func = reinterpret_cast<decltype(_##func)>(pointer);              \
-        }                                                                        \
-#if defined(__aarch64__)                                                         \
-        A64HookFunction(pointer,                                                 \
-                        reinterpret_cast<void*>(func),                          \
+    if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
+        A64HookFunction(reinterpret_cast<void*>(_hook_address),                   \
+                        reinterpret_cast<void*>(func),                           \
                         reinterpret_cast<void**>(&_##func));                     \
         _hooked = true;                                                          \
-#elif defined(__arm__)                                                           \
-        MSHookFunction(pointer,                                                  \
-                       reinterpret_cast<void*>(func),                           \
-                       reinterpret_cast<void**>(&_##func));                      \
-        _hooked = true;                                                          \
-#endif                                                                           \
     }                                                                            \
     _hooked;                                                                     \
 })
+#elif defined(__arm__)
+#define HOOK(pointer, func) ({                                                   \
+    const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
+    bool _hooked = false;                                                        \
+    if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
+        MSHookFunction(reinterpret_cast<void*>(_hook_address),                    \
+                       reinterpret_cast<void*>(func),                            \
+                       reinterpret_cast<void**>(&_##func));                      \
+        _hooked = true;                                                          \
+    }                                                                            \
+    _hooked;                                                                     \
+})
+#else
+#define HOOK(pointer, func) ({                                                   \
+    const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
+    bool _hooked = false;                                                        \
+    if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
+        if (!_##func) {                                                          \
+            _##func = reinterpret_cast<decltype(_##func)>(_hook_address);         \
+        }                                                                        \
+        _hooked = true;                                                          \
+    }                                                                            \
+    _hooked;                                                                     \
+})
+#endif
 
 // ---------------------------------------------------------------------------
 // DEFINES macro — declares original function pointer (_func) and wrapper (func)

@@ -16,14 +16,25 @@
 #include <atomic>
 #include <thread>
 #include <cstring>
+#include <cerrno>
+#include <cstdlib>
 #include <sys/stat.h>
-#include <pthread.h>
 
 
 #include "ca_bundle.h"
 
 // Defined in main.cpp; the menu reads this atomic value for the live timer.
 extern std::atomic<long long> g_ExpiryTime;
+
+static void QpCreateDirectoryRecursive(const std::string& path) {
+    if (path.empty()) return;
+    for (size_t i = 1; i <= path.size(); ++i) {
+        if (i != path.size() && path[i] != '/') continue;
+        const std::string component = path.substr(0, i);
+        if (component.empty()) continue;
+        if (mkdir(component.c_str(), S_IRWXU) != 0 && errno != EEXIST) return;
+    }
+}
 
 // ============================================
 // Server Configuration
@@ -174,28 +185,13 @@ std::string urlEncode(const std::string& value) {
     return result;
 }
 
-static bool create_directory_recursive(const char* path) {
-    std::string p(path);
-    if (p.empty()) return false;
-    if (p[p.size() - 1] == '/') p.resize(p.size() - 1);
-    size_t pos = 0;
-    if (p[0] == '/') pos = 1;
-    while ((pos = p.find('/', pos)) != std::string::npos) {
-        std::string sub = p.substr(0, pos);
-        ::mkdir(sub.c_str(), 0755);
-        pos++;
-    }
-    ::mkdir(p.c_str(), 0755);
-    return true;
-}
-
 static std::string QpPrepareCaBundle() {
     static std::string bundlePath;
     static std::once_flag bundleOnce;
     std::call_once(bundleOnce, []() {
         if (PACKAGE_NAME.empty()) return;
         const std::string directory = "/data/user_de/0/" + PACKAGE_NAME + "/no_backup";
-        create_directory_recursive(directory.c_str());
+        QpCreateDirectoryRecursive(directory);
         bundlePath = directory + "/watanengine-ca-bundle.pem";
         const std::streamoff expectedSize = static_cast<std::streamoff>(sizeof(QP_CA_BUNDLE_PEM) - 1);
 
@@ -350,14 +346,15 @@ bool extractJsonBool(const std::string& json, const std::string& key) {
 int64_t extractJsonInt64(const std::string& json, const std::string& key) {
     std::string raw = extractJsonString(json, key);
     if (raw.empty()) return 0;
-    if (!raw.empty() && raw.front() == '"' && raw.back() == '"') {
+    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
         raw = raw.substr(1, raw.length() - 2);
     }
+    if (raw.empty()) return 0;
     char* end = nullptr;
-    long long result = std::strtoll(raw.c_str(), &end, 10);
-    if (end == raw.c_str() || *end != '\0')
-        return 0;
-    return (int64_t)result;
+    errno = 0;
+    const long long value = std::strtoll(raw.c_str(), &end, 10);
+    if (errno == ERANGE || end != raw.c_str() + raw.size()) return 0;
+    return static_cast<int64_t>(value);
 }
 
 // ============================================
@@ -371,11 +368,53 @@ int64_t getAdjustedTime() {
 int64_t parseDateTimeToTimestamp(const std::string& dateStr) {
     if (dateStr.empty() || dateStr == "N/A") return 0;
 
-    char* end = nullptr;
-    long long result = std::strtoll(dateStr.c_str(), &end, 10);
-    if (end == dateStr.c_str() || *end != '\0')
-        return 0;
-    return (int64_t)result;
+    {
+        char* end = nullptr;
+        errno = 0;
+        const long long value = std::strtoll(dateStr.c_str(), &end, 10);
+        if (errno != ERANGE && end == dateStr.c_str() + dateStr.size()) {
+            return static_cast<int64_t>(value);
+        }
+    }
+
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
+    if (sscanf(dateStr.c_str(), "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
+        struct tm tmg = {};
+        tmg.tm_year = y - 1900;
+        tmg.tm_mon  = mo - 1;
+        tmg.tm_mday = d;
+        tmg.tm_hour = h;
+        tmg.tm_min  = mi;
+        tmg.tm_sec  = s;
+        tmg.tm_isdst = -1;
+        return (int64_t)mktime(&tmg);
+    }
+
+    if (sscanf(dateStr.c_str(), "%d/%d/%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
+        struct tm tmg = {};
+        tmg.tm_year = y - 1900;
+        tmg.tm_mon  = mo - 1;
+        tmg.tm_mday = d;
+        tmg.tm_hour = h;
+        tmg.tm_min  = mi;
+        tmg.tm_sec  = s;
+        tmg.tm_isdst = -1;
+        return (int64_t)mktime(&tmg);
+    }
+
+    if (sscanf(dateStr.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) >= 3) {
+        struct tm tmg = {};
+        tmg.tm_year = y - 1900;
+        tmg.tm_mon  = mo - 1;
+        tmg.tm_mday = d;
+        tmg.tm_hour = h;
+        tmg.tm_min  = mi;
+        tmg.tm_sec  = s;
+        tmg.tm_isdst = -1;
+        return (int64_t)mktime(&tmg);
+    }
+
+    return 0;
 }
 
 // ============================================
@@ -645,19 +684,6 @@ void revalidateKeyPeriodic(const std::string& username,
     }
 }
 
-struct RevalidateCtx {
-    std::string username;
-    std::string password;
-    std::string hwid;
-};
-
-static void* revalidate_thread(void* arg) {
-    auto ctx = static_cast<RevalidateCtx*>(arg);
-    revalidateKeyPeriodic(ctx->username, ctx->password, ctx->hwid);
-    delete ctx;
-    return nullptr;
-}
-
 static std::chrono::steady_clock::time_point g_last_revalidate_time;
 static bool g_revalidate_initialized = false;
 
@@ -677,10 +703,12 @@ void maybeRevalidateKey(const std::string& username,
 
     if (elapsed >= 60) {
         g_last_revalidate_time = now;
-        auto* ctx = new RevalidateCtx{std::move(username), std::move(password), std::move(hwid)};
-        pthread_t t;
-        pthread_create(&t, nullptr, revalidate_thread, ctx);
-        pthread_detach(t);
+        std::string u = username;
+        std::string p = password;
+        std::string h = hwid;
+        std::thread([u, p, h]() {
+            revalidateKeyPeriodic(u, p, h);
+        }).detach();
     }
 }
 

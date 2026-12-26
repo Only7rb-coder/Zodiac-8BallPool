@@ -1,9 +1,12 @@
 #pragma once
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <array>
 
-#include <imgui/imgui.h>
+#include "external/imgui/src/imgui.h"
+
 #include <Vector/Vectors.h>
 
 #include "include/includes.h"

@@ -7,10 +7,10 @@
 
 #include <android/input.h>
 
-bool g_DraggingFromOutsideImGui = false;
-int g_ActivePointerIndex = -1;
+inline bool g_DraggingFromOutsideImGui = false;
+inline int g_ActivePointerIndex = -1;
 
-bool ShouldConsumeTouch(AInputEvent *inputEvent) {
+inline bool ShouldConsumeTouch(AInputEvent *inputEvent) {
     if (!inputEvent) return false;
     if (AInputEvent_getType(inputEvent) != AINPUT_EVENT_TYPE_MOTION) return false;
 
