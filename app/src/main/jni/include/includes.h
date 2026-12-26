@@ -62,11 +62,12 @@ using namespace std;
 #define HOOK(pointer, func) ({                                                   \
     const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
     bool _hooked = false;                                                        \
+    _##func = nullptr;                                                           \
     if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
         A64HookFunction(reinterpret_cast<void*>(_hook_address),                   \
                         reinterpret_cast<void*>(func),                           \
                         reinterpret_cast<void**>(&_##func));                     \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
@@ -74,11 +75,12 @@ using namespace std;
 #define HOOK(pointer, func) ({                                                   \
     const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
     bool _hooked = false;                                                        \
+    _##func = nullptr;                                                           \
     if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
         MSHookFunction(reinterpret_cast<void*>(_hook_address),                    \
                        reinterpret_cast<void*>(func),                            \
                        reinterpret_cast<void**>(&_##func));                      \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
@@ -90,7 +92,7 @@ using namespace std;
         if (!_##func) {                                                          \
             _##func = reinterpret_cast<decltype(_##func)>(_hook_address);         \
         }                                                                        \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
