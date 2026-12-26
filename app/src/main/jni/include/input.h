@@ -1,5 +1,7 @@
 #pragma once
 
+#include <imgui/imgui.h>
+
 bool bTouchFromOutsideImGui = false;
 
 #include "java.h"

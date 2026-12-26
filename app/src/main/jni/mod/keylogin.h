@@ -17,6 +17,7 @@
 #include <thread>
 #include <cstring>
 #include <sys/stat.h>
+#include <pthread.h>
 
 
 #include "ca_bundle.h"
@@ -171,6 +172,21 @@ std::string urlEncode(const std::string& value) {
     if (encoded) curl_free(encoded);
     curl_easy_cleanup(curl);
     return result;
+}
+
+static bool create_directory_recursive(const char* path) {
+    std::string p(path);
+    if (p.empty()) return false;
+    if (p[p.size() - 1] == '/') p.resize(p.size() - 1);
+    size_t pos = 0;
+    if (p[0] == '/') pos = 1;
+    while ((pos = p.find('/', pos)) != std::string::npos) {
+        std::string sub = p.substr(0, pos);
+        ::mkdir(sub.c_str(), 0755);
+        pos++;
+    }
+    ::mkdir(p.c_str(), 0755);
+    return true;
 }
 
 static std::string QpPrepareCaBundle() {
@@ -334,14 +350,14 @@ bool extractJsonBool(const std::string& json, const std::string& key) {
 int64_t extractJsonInt64(const std::string& json, const std::string& key) {
     std::string raw = extractJsonString(json, key);
     if (raw.empty()) return 0;
-    try {
-        if (!raw.empty() && raw.front() == '"' && raw.back() == '"') {
-            raw = raw.substr(1, raw.length() - 2);
-        }
-        return (int64_t)std::stoll(raw);
-    } catch (...) {
-        return 0;
+    if (!raw.empty() && raw.front() == '"' && raw.back() == '"') {
+        raw = raw.substr(1, raw.length() - 2);
     }
+    char* end = nullptr;
+    long long result = std::strtoll(raw.c_str(), &end, 10);
+    if (end == raw.c_str() || *end != '\0')
+        return 0;
+    return (int64_t)result;
 }
 
 // ============================================
@@ -668,6 +684,19 @@ void revalidateKeyPeriodic(const std::string& username,
     }
 }
 
+struct RevalidateCtx {
+    std::string username;
+    std::string password;
+    std::string hwid;
+};
+
+static void* revalidate_thread(void* arg) {
+    auto ctx = static_cast<RevalidateCtx*>(arg);
+    revalidateKeyPeriodic(ctx->username, ctx->password, ctx->hwid);
+    delete ctx;
+    return nullptr;
+}
+
 static std::chrono::steady_clock::time_point g_last_revalidate_time;
 static bool g_revalidate_initialized = false;
 
@@ -687,12 +716,10 @@ void maybeRevalidateKey(const std::string& username,
 
     if (elapsed >= 60) {
         g_last_revalidate_time = now;
-        std::string u = username;
-        std::string p = password;
-        std::string h = hwid;
-        std::thread([u, p, h]() {
-            revalidateKeyPeriodic(u, p, h);
-        }).detach();
+        auto* ctx = new RevalidateCtx{std::move(u), std::move(p), std::move(h)};
+        pthread_t t;
+        pthread_create(&t, nullptr, revalidate_thread, ctx);
+        pthread_detach(t);
     }
 }
 
