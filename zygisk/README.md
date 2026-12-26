@@ -1,15 +1,19 @@
-# Zygisk Module Directory
+# Zygisk module layout
 
-This directory holds the compiled native libraries for the Magisk / Zygisk module.
+The release packager creates a minimal module ZIP for installation through the
+Magisk manager or KernelSU manager with ZygiskNext:
 
-Structure expected by Magisk:
-  zygisk/
-    arm64-v8a/
-      libzodiac.so
-    armeabi-v7a/
-      libzodiac.so
+```text
+zodiac8bp-v<version>.zip
+├── module.prop
+└── zygisk
+    ├── arm64-v8a.so
+    └── armeabi-v7a.so
+```
 
-These .so files are produced by the CMake build (see app/src/main/jni/CMakeLists.txt)
-and copied here by the packaging script (scripts/package_module.sh).
+The `.so` files are stripped release copies of `libzodiac.so`, renamed by
+`scripts/package_module.sh`. Do not commit compiled libraries here.
 
-Do not commit prebuilt .so files to this directory; they are build artifacts.
+The legacy nested form `zygisk/<abi>/libzodiac.so` is invalid. Recovery-only
+`META-INF` files are intentionally omitted: KernelSU does not support custom
+recovery installation, and this package does not ship a recovery installer.

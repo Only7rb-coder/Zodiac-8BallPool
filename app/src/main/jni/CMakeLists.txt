@@ -4,6 +4,10 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(zodiac C CXX ASM)
 
+option(ZODIAC_ENABLE_LEGACY_GAME_CODE
+    "Enable unverified legacy offsets, object layouts, input hooks, and automation (requires a separately validated game profile)"
+    OFF)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -130,6 +134,11 @@ target_compile_options(zodiac PRIVATE
 )
 
 target_compile_features(zodiac PRIVATE cxx_std_20)
+if (ZODIAC_ENABLE_LEGACY_GAME_CODE)
+    target_compile_definitions(zodiac PRIVATE ZODIAC_ENABLE_LEGACY_GAME_CODE=1)
+else ()
+    target_compile_definitions(zodiac PRIVATE ZODIAC_ENABLE_LEGACY_GAME_CODE=0)
+endif ()
 
 target_link_libraries(zodiac PRIVATE
     android

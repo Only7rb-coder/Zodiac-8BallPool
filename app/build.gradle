@@ -1,7 +1,15 @@
 apply plugin: 'com.android.application'
 
-def appVersionName = project.findProperty('APP_VERSION') ?: '2.0.2-56.36.3'
-def appVersionCode = project.findProperty('APP_VERSION_CODE') ?: '202'
+// module.prop is authoritative. The legacy Actions workflow passes older
+// APP_VERSION values, which otherwise mislabel both APK metadata and native
+// version constants even though the packaged module is newer.
+def moduleProperties = new java.util.Properties()
+rootProject.file('module.prop').withInputStream { moduleProperties.load(it) }
+def appVersionName = moduleProperties.getProperty('version')
+def appVersionCode = moduleProperties.getProperty('versionCode')
+if (!appVersionName || !appVersionCode?.isInteger()) {
+    throw new GradleException('module.prop must contain valid version and versionCode values')
+}
 def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
 
 android {

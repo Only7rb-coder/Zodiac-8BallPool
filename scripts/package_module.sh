@@ -3,6 +3,13 @@
 set -euo pipefail
 export LC_ALL=C
 
+for tool in zip unzip readelf sha256sum; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "ERROR: required packaging tool is unavailable: $tool" >&2
+        exit 1
+    fi
+done
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEFAULT_BUILD_DIR="$ROOT_DIR/app/build/intermediates/stripped_native_libs/release/stripReleaseDebugSymbols/out/lib"
@@ -32,7 +39,7 @@ fi
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
-mkdir -p "$STAGING/zygisk" "$STAGING/META-INF/com/google/android"
+mkdir -p "$STAGING/zygisk"
 cp "$ROOT_DIR/module.prop" "$STAGING/module.prop"
 
 for abi in arm64-v8a armeabi-v7a; do
@@ -45,30 +52,23 @@ for abi in arm64-v8a armeabi-v7a; do
         exit 1
     fi
 
-    MACHINE="unknown"
-    if command -v readelf >/dev/null 2>&1; then
-        MACHINE="$(readelf -h "$LIB_SRC" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')"
-        case "$abi:$MACHINE" in
-            arm64-v8a:AArch64|armeabi-v7a:ARM) ;;
-            *) echo "ERROR: $LIB_SRC has unexpected ELF machine '$MACHINE' for $abi" >&2; exit 1 ;;
-        esac
-        if ! readelf --dyn-syms --wide "$LIB_SRC" | grep -Eq '[[:space:]]zygisk_module_entry$'; then
-            echo "ERROR: $LIB_SRC does not export zygisk_module_entry" >&2
-            exit 1
-        fi
+    MACHINE="$(readelf -h "$LIB_SRC" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')"
+    case "$abi:$MACHINE" in
+        arm64-v8a:AArch64|armeabi-v7a:ARM) ;;
+        *) echo "ERROR: $LIB_SRC has unexpected ELF machine '$MACHINE' for $abi" >&2; exit 1 ;;
+    esac
+    if ! readelf --dyn-syms --wide "$LIB_SRC" | grep -Eq '[[:space:]]zygisk_module_entry$'; then
+        echo "ERROR: $LIB_SRC does not export zygisk_module_entry" >&2
+        exit 1
     fi
 
     cp "$LIB_SRC" "$STAGING/zygisk/$abi.so"
     echo "Packaged $abi ($MACHINE): $LIB_SRC"
 done
 
-cat > "$STAGING/META-INF/com/google/android/update-binary" <<'EOF'
-#!/sbin/sh
-echo "Zodiac 8 Ball Pool Zygisk module"
-exit 0
-EOF
-chmod 755 "$STAGING/META-INF/com/google/android/update-binary"
-
+# Magisk and KernelSU managers install the module files directly. META-INF is
+# recovery-only and is deliberately omitted; the previous no-op update-binary
+# did not implement a recovery installer and gave a false impression of one.
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 ZIP_PATH="$OUTPUT_DIR/$ZIP_NAME"
@@ -87,6 +87,13 @@ for required in module.prop zygisk/arm64-v8a.so zygisk/armeabi-v7a.so; do
 done
 if unzip -Z1 "$ZIP_PATH" | grep -Eq '^zygisk/(arm64-v8a|armeabi-v7a)/'; then
     echo "ERROR: packaged module uses the obsolete nested Zygisk ABI layout" >&2
+    exit 1
+fi
+EXPECTED_ENTRIES=$'module.prop\nzygisk/arm64-v8a.so\nzygisk/armeabi-v7a.so'
+ACTUAL_ENTRIES="$(unzip -Z1 "$ZIP_PATH" | sed '/\/$/d' | sort)"
+if [[ "$ACTUAL_ENTRIES" != "$EXPECTED_ENTRIES" ]]; then
+    echo "ERROR: packaged module has unexpected or missing files" >&2
+    printf '%s\n' "$ACTUAL_ENTRIES" >&2
     exit 1
 fi
 
