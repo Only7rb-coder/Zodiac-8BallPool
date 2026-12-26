@@ -24,7 +24,7 @@ static EGLSurface g_eglSurf = EGL_NO_SURFACE;
 typedef void (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
 EGLSwapBuffersFn _Draw = nullptr;
 
-static void Draw(EGLDisplay dpy, EGLSurface surface) {
+void Draw(EGLDisplay dpy, EGLSurface surface) {
     // Capture EGL context on first call
     if (g_eglDpy == EGL_NO_DISPLAY) {
         g_eglDpy = dpy;

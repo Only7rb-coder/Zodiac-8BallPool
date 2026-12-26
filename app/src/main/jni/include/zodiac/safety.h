@@ -59,3 +59,14 @@ inline bool safe_is_point_over_any_window(ImVec2 point) {
     (void)point;
     return false;
 }
+
+// ---------------------------------------------------------------------------
+// Validate a libmain-derived address before dereferencing
+// ---------------------------------------------------------------------------
+inline bool is_valid_libmain_offset(uintptr_t base, uintptr_t offset) {
+    if (!base || !offset) return false;
+    uintptr_t addr = base + offset;
+    if (!addr) return false;
+    if (addr < 0x1000) return false;
+    return true;
+}

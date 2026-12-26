@@ -148,10 +148,9 @@ DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
     return _setActiveVisualCue(arg1);
 }
 
-// --- Hook: StartMatch (required for AutoQueue / break detection) ---
-DEFINES(void, StartMatch, ptr arg1) {
-    return _StartMatch(arg1);
-}
+// --- Hook: StartMatch is defined in AutoQueue.h (full 11-arg signature) ---
+// The simplified 1-arg wrapper here would conflict, so we skip it.
+// AutoQueue.h's StartMatch handles the actual hook with the real signature.
 
 // ---------------------------------------------------------------------------
 // Hook installation (runs once in the target process)
@@ -177,12 +176,9 @@ static void InstallHooks() {
         LOGW("InstallHooks: setActiveVisualCue offset 0x2d911e0 invalid for this game version — skipping hook");
     }
 
-    if (is_valid_libmain_offset(libmain, 0x3068c94)) {
-        HOOK(reinterpret_cast<void*>(libmain + 0x3068c94), StartMatch);
-        LOGI("InstallHooks: StartMatch hooked at %p", (void*)(libmain + 0x3068c94));
-    } else {
-        LOGW("InstallHooks: StartMatch offset 0x3068c94 invalid for this game version — skipping hook");
-    }
+    // StartMatch hook is installed via AutoQueue.h's DEFINES macro,
+    // which has the correct 11-argument signature matching the game.
+    // We do not redefine it here to avoid redefinition errors.
 
     // --- Hook: eglSwapBuffers (UI / ImGui render hook via xhook) ---
     xhook_clear();
@@ -284,7 +280,7 @@ public:
         g_target_process = IsTargetPackage(env);
         if (!g_target_process) {
             LOGI("ZodiacModule: not 8 Ball Pool (%s), skipping hooks",
-                 getcmdline().c_str());
+                 getcmdline());
             if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
             return;
         }
@@ -295,13 +291,15 @@ public:
         QpRemotePanelStart();
 
         // Launch ImGui + hook installer on a detached thread.
-        pthread(ImGuiThread);
+        pthread([]() {
+            ImGuiThread(nullptr);
+        });
 
         if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
     }
 
-    void preServerSpecialize(zygisk::Api* api, zygisk::ServerSpecializeArgs* args) override {
-        (void)api; (void)args;
+    void preServerSpecialize(zygisk::ServerSpecializeArgs* args) override {
+        (void)args;
         // Not needed for a game module.
     }
 
@@ -418,7 +416,6 @@ Java_com_zodiac_eightballpool_mod_MainActivity_onSendConfig(
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_zodiac_eightballpool_mod_MainActivity_getExpTime(
     JNIEnv* env, jobject /*thiz*/) {
-    extern std::atomic<long long> g_ExpiryTime;
     long long t = g_ExpiryTime.load();
     if (t == 0) return env->NewStringUTF("N/A");
     return env->NewStringUTF(std::to_string(t).c_str());
@@ -427,7 +424,6 @@ Java_com_zodiac_eightballpool_mod_MainActivity_getExpTime(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_zodiac_eightballpool_mod_MainActivity_MenuColor(
     JNIEnv* /*env*/, jobject /*thiz*/) {
-    extern bool logged_in;
     return logged_in ? JNI_TRUE : JNI_FALSE;
 }
 
