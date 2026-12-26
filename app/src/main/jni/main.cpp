@@ -133,7 +133,9 @@ static uintptr_t get8BPbase() {
     return 0;
 }
 
-// --- Hook: setActiveVisualCue (gains access to sharedGameManager) ---
+// ---------------------------------------------------------------------------
+// Hook: setActiveVisualCue (gains access to sharedGameManager)
+// ---------------------------------------------------------------------------
 DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
     sharedGameManager = arg1;
     return _setActiveVisualCue(arg1);
@@ -142,11 +144,6 @@ DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
 // --- Hook: StartMatch (required for AutoQueue / break detection) ---
 DEFINES(void, StartMatch, ptr arg1) {
     return _StartMatch(arg1);
-}
-
-static void SetupSignalTraceHandler() {
-    // Placeholder for signal trace handler setup
-    LOGI("SetupSignalTraceHandler: no-op placeholder");
 }
 
 // ---------------------------------------------------------------------------
@@ -165,11 +162,9 @@ static void InstallHooks() {
     }
     LOGI("InstallHooks: libmain base = %p", (void*)libmain);
 
-    uintptr_t addr_setActiveVisualCue = libmain + 0x2d911e0;
-    HOOK(addr_setActiveVisualCue, setActiveVisualCue);
+    HOOK(reinterpret_cast<void*>(libmain + 0x2d911e0), setActiveVisualCue);
 
-    uintptr_t addr_startMatch = libmain + 0x3068c94;
-    HOOK(addr_startMatch, StartMatch);
+    HOOK(reinterpret_cast<void*>(libmain + 0x3068c94), StartMatch);
 
     // --- Hook: eglSwapBuffers (UI / ImGui render hook via xhook) ---
     xhook_clear();

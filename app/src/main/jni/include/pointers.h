@@ -41,7 +41,10 @@ inline T safe_read(ptr address, T fallback = T{}) {
 static struct sigaction g_old_actions[_NSIG];
 
 static void segv_handler(int sig) {
-    LOGI("SEGV signal %d received", sig);
+    if (g_jump_active) {
+        siglongjmp(g_jump_buffer, 1);
+        return;
+    }
     // Best-effort: log and exit to avoid corrupting the target process.
     _exit(1);
 }
@@ -60,4 +63,13 @@ static inline bool is_segv_handler_active() {
     struct sigaction current{};
     sigaction(SIGSEGV, nullptr, &current);
     return current.sa_handler == segv_handler;
+}
+
+// ---------------------------------------------------------------------------
+// Signal trace handler — placeholder for future crash-trace logging
+// ---------------------------------------------------------------------------
+static inline void SetupSignalTraceHandler() {
+    // Reserved for future stack-trace-on-crash integration.
+    // Currently a no-op to avoid pulling in unwind dependencies
+    // that may not be available on all target devices.
 }

@@ -73,8 +73,15 @@ set(ZODIAC_SRCS
     ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
     ${EXTERNAL_DIR}/imgui/src/custom_theme.cpp
 
-    # Inline hooking (aarch64)
-    ${EXTERNAL_DIR}/And64InlineHook/And64InlineHook.cpp
+    # Inline hooking (architecture-specific)
+    if (ANDROID_ABI STREQUAL "arm64-v8a")
+        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/And64InlineHook/And64InlineHook.cpp")
+    elseif (ANDROID_ABI STREQUAL "armeabi-v7a")
+        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateHook.cpp")
+        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SymbolFinder.cpp")
+        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstratePosixMemory.cpp")
+        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateDebug.cpp")
+    endif ()
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp

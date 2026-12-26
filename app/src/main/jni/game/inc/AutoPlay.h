@@ -24,9 +24,6 @@ struct ButtonClicker;
 extern GameManager sharedGameManager;
 extern Prediction* gPrediction;
 extern float g_toggleRotAngle;
-extern std::map<std::string, bool> persistent_bool;
-extern std::map<std::string, float> persistent_float;
-extern std::map<std::string, int> persistent_int;
 extern uintptr_t libmain;
 extern int Width, Height; // Weight was likely Width in previous context
 extern ImVec2 GetPocketScreenPos(int pocketIndex);

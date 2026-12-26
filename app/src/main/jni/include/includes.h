@@ -52,19 +52,28 @@ using namespace std;
 #define M(type, address, ...) reinterpret_cast<type(*)(__VA_ARGS__)>(address)
 
 // ---------------------------------------------------------------------------
-// Backward-compatible HOOK macro (uses And64InlineHook / Substrate)
+// Backward-compatible HOOK macro (uses And64InlineHook on aarch64,
+// Substrate (MSHookFunction) on armeabi-v7a).
+//
 //   HOOK(address, func)  — installs an inline hook, saving original as _func
 // ---------------------------------------------------------------------------
 #define HOOK(pointer, func) ({                                                   \
     bool _hooked = false;                                                        \
     if (pointer) {                                                               \
-        if (!_##func && pointer != reinterpret_cast<void*>(func)) {              \
+        if (!_##func) {                                                          \
             _##func = reinterpret_cast<decltype(_##func)>(pointer);              \
-            pointer = reinterpret_cast<void*>(func);                             \
-            _hooked = true;                                                      \
-        } else {                                                                 \
-            _hooked = true;                                                      \
         }                                                                        \
+#if defined(__aarch64__)                                                         \
+        A64HookFunction(pointer,                                                 \
+                        reinterpret_cast<void*>(func),                          \
+                        reinterpret_cast<void**>(&_##func));                     \
+        _hooked = true;                                                          \
+#elif defined(__arm__)                                                           \
+        MSHookFunction(pointer,                                                  \
+                       reinterpret_cast<void*>(func),                           \
+                       reinterpret_cast<void**>(&_##func));                      \
+        _hooked = true;                                                          \
+#endif                                                                           \
     }                                                                            \
     _hooked;                                                                     \
 })

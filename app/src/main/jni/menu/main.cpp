@@ -46,6 +46,11 @@ static bool g_imguiReady = false;
 static EGLDisplay g_eglDpy = EGL_NO_DISPLAY;
 static EGLSurface g_eglSurf = EGL_NO_SURFACE;
 
+// Game engine singleton base addresses (read from libmain + offset)
+static uintptr_t sharedUserInfo = 0;
+static uintptr_t sharedMainManager = 0;
+static uintptr_t sharedMenuManager = 0;
+
 // Forward declarations (defined at end of file)
 extern std::string g_Token;
 extern std::string g_Auth;
@@ -142,6 +147,9 @@ void __IMGUI__() {
 // ---------------------------------------------------------------------------
 void DrawESP(ImDrawList* draw) {
     if (!draw) return;
+
+    // Guard: libmain must be resolved before reading any game offsets.
+    if (!libmain) return;
 
     // Break predictor (only when browsing 1v1 tables)
     sharedUserInfo = F(ptr, libmain + 0x4e9feb8);

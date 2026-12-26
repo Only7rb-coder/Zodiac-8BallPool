@@ -6,6 +6,7 @@
 #include <string>
 #include <atomic>
 #include <cstdint>
+#include <map>
 
 #include "zodiac/types.h"
 
@@ -48,3 +49,9 @@ struct ScrambledVault {
     bool is_loaded = false;
 };
 extern ScrambledVault g_Vault;
+
+// Persistent feature flags (runtime-toggleable via remote panel / UI)
+// Defined as inline to avoid ODR violations across translation units.
+inline std::map<std::string, bool>   persistent_bool;
+inline std::map<std::string, float>  persistent_float;
+inline std::map<std::string, int>    persistent_int;
