@@ -125,7 +125,7 @@ target_compile_options(zodiac PRIVATE
 
 target_compile_features(zodiac PRIVATE cxx_std_20)
 
-target_link_libraries(zodiac
+target_link_libraries(zodiac PRIVATE
     android
     log
     dl
