@@ -65,31 +65,33 @@ set(ZODIAC_SRCS
     menu/icons.cpp
 
     # Image UI (Dear ImGui)
+    # Unity translation unit: includes ImGui core, backends, and custom theme.
     ${EXTERNAL_DIR}/imgui/imgui.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
-    ${EXTERNAL_DIR}/imgui/src/custom_theme.cpp
-
-    # Inline hooking (architecture-specific)
-    if (ANDROID_ABI STREQUAL "arm64-v8a")
-        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/And64InlineHook/And64InlineHook.cpp")
-    elseif (ANDROID_ABI STREQUAL "armeabi-v7a")
-        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateHook.cpp")
-        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SymbolFinder.cpp")
-        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstratePosixMemory.cpp")
-        list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateDebug.cpp")
-    endif ()
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp
     ${EXTERNAL_DIR}/xhook/src/xhook.c
+    ${EXTERNAL_DIR}/xhook/src/xh_core.c
+    ${EXTERNAL_DIR}/xhook/src/xh_elf.c
+    ${EXTERNAL_DIR}/xhook/src/xh_jni.c
+    ${EXTERNAL_DIR}/xhook/src/xh_log.c
+    ${EXTERNAL_DIR}/xhook/src/xh_util.c
+    ${EXTERNAL_DIR}/xhook/src/xh_version.c
 
     # String obfuscation helpers (kept for compatibility)
     ${EXTERNAL_DIR}/oxorany/oxorany.cpp
 )
+
+# Inline hooking (architecture-specific). CMake commands must remain outside
+# the source-list declaration; otherwise "if" is interpreted as a source file.
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/And64InlineHook/And64InlineHook.cpp")
+elseif (ANDROID_ABI STREQUAL "armeabi-v7a")
+    list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateHook.cpp")
+    list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SymbolFinder.cpp")
+    list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstratePosixMemory.cpp")
+    list(APPEND ZODIAC_SRCS "${EXTERNAL_DIR}/Substrate/SubstrateDebug.cpp")
+endif ()
 
 # ----------------------------------------------------------------
 # Prebuilt static libs (curl + openssl) — arm64-v8a only in this tree;
@@ -103,16 +105,16 @@ if (EXISTS "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/lib/libcurl.a")
     list(APPEND ZODIAC_SRCS "") # placeholder; curl is linked via target_libraries below
 endif ()
 
-if (EXISTS "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libssl.a")
+if (EXISTS "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/lib/libssl.a")
     add_library(ssl STATIC IMPORTED)
-    set_target_properties(ssl PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libssl.a")
-    target_include_directories(ssl INTERFACE "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/include")
+    set_target_properties(ssl PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/lib/libssl.a")
+    target_include_directories(ssl INTERFACE "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/include")
 endif ()
 
-if (EXISTS "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
+if (EXISTS "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
     add_library(crypto STATIC IMPORTED)
-    set_target_properties(crypto PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
-    target_include_directories(crypto INTERFACE "${EXTERNAL_DIR}/openssl-android-${ANDROID_ABI}/include")
+    set_target_properties(crypto PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/lib/libcrypto.a")
+    target_include_directories(crypto INTERFACE "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/include")
 endif ()
 
 # ----------------------------------------------------------------
@@ -139,7 +141,7 @@ target_link_libraries(zodiac PRIVATE
     ${CMAKE_DL_LIBS}
 )
 
-if (TARGET curl)
+if (TARGET curl AND TARGET ssl AND TARGET crypto)
     target_link_libraries(zodiac PRIVATE curl ssl crypto)
 endif ()
 

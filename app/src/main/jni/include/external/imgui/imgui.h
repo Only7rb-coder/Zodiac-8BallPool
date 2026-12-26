@@ -14,10 +14,9 @@
 #include "inc/helpers.h"
 #include "inc/custom_theme.h"
 
-#define STB_IMAGE_IMPLEMENTATION
 #include "inc/stb_image.h"
 
-void ImGui_ClearHoverEffect() {
+inline void ImGui_ClearHoverEffect() {
     static std::chrono::steady_clock::time_point lastMouseUpTime;
     static bool wasMouseDown = false;
 
@@ -34,7 +33,7 @@ void ImGui_ClearHoverEffect() {
 
 #include <GLES2/gl2.h>
 #include <EGL/egl.h>
-GLuint LoadTextureFromMemory(const unsigned char* data, size_t size) {
+inline GLuint LoadTextureFromMemory(const unsigned char* data, size_t size) {
     int width, height, channels;
     unsigned char* image = stbi_load_from_memory(data, size, &width, &height, &channels, 4);
     if (!image) return 0;
