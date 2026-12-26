@@ -14,7 +14,7 @@ DEFINES(void*, StartMatch, ptr arg1, int64_t arg2, string arg3, int64_t arg4, in
     LOGI("arg4=%lld, arg5=%d, arg6=%d, arg7=%lld, arg8=%d, arg9=%d, arg10=%d, arg11=%d",
          static_cast<long long>(arg4), arg5, arg6, static_cast<long long>(arg7),
          arg8, static_cast<int>(arg9), arg10, arg11);
-    
+
     lastMatchInfo = { true, arg3, arg10, arg11 };
 
     return _StartMatch(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
@@ -41,6 +41,9 @@ std::map<string, int64_t> modeBets = {
 };
 
 void StartLastMatch() {
+#if !ZODIAC_ENABLE_LEGACY_GAME_CODE
+    return;
+#endif
     LOGI("StartLastMatch");
     if (!_StartMatch || !sharedMenuManager) {
         LOGW("StartLastMatch: game menu is not ready");
@@ -55,17 +58,17 @@ void StartLastMatch() {
         auto coins = sharedUserInfo.coins();
         int betPercent = std::clamp(persistent_int["iAutoQueue_BetPercent"], 0, 100);
         auto maxBet = coins * betPercent / 100;
-        
+
         string selectedMode = "M1";
         int64_t selectedBet = 50;
-        
+
         for (const auto& [mode, bet] : modeBets) {
             if (maxBet >= bet) {
                 selectedMode = mode;
                 selectedBet = bet;
             }
         }
-        
+
         LOGI("Selected mode %s with bet %lld (%d%% of %llu coins)",
              selectedMode.c_str(), static_cast<long long>(selectedBet), betPercent,
              static_cast<unsigned long long>(coins));
@@ -120,6 +123,10 @@ DEFINES(int64_t, popMenuState, int64_t arg1, int64_t arg2, int32_t arg3, int64_t
 }
 
 void PopMenuState(int stateId) {
+#if !ZODIAC_ENABLE_LEGACY_GAME_CODE
+    (void)stateId;
+    return;
+#endif
     LOGI("PopMenuState %d", stateId);
     if (!libmain || !sharedMenuManager) return;
     auto popMenuStateFn = M(int64_t, libmain + 0x3051f00, int64_t, int64_t, int32_t, int64_t); // MenuManager::popMenuState:withScene:

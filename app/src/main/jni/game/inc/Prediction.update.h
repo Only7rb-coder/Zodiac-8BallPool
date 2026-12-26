@@ -3,8 +3,6 @@
 #define DAT_04c8bc78 1.0e-11 // F(double, libmain + 0x4c8bc78)
 #define DAT_04c8b9c0 1.79769313e308 // F(double, libmain + 0x4c8b9c0)
 
-#define NAN std::isnan
-
 // Set while calcVelocity* temporarily writes the sim state into live Ball memory
 // (and calls real engine funcs on it). The live-physics logger (mod/live_log.h)
 // skips any event while this is set, so it only records real-world collisions.
@@ -20,13 +18,13 @@ void FUN_02b1b2d0(double *smallestTime, const Vector2D *ball1_position, const Ve
     double dVar1;
     Vector2D velocityDelta;
     double velocityDeltaSquared;
-    
+
     relativePosition.x = ball2_position->x - ball1_position->x;
     relativePosition.y = ball2_position->y - ball1_position->y;
     velocityDelta.x = ball2_velocity->x - ball1_velocity->x;
     velocityDelta.y = ball2_velocity->y - ball1_velocity->y;
     dVar1 = DAT_04c8b9a8 * (relativePosition.x * velocityDelta.x + relativePosition.y * velocityDelta.y);
-    if (dVar1 < DAT_04c8b998 != (NAN(dVar1) || NAN(DAT_04c8b998))) {
+    if (dVar1 < DAT_04c8b998 != (std::isnan(dVar1) || std::isnan(DAT_04c8b998))) {
         velocityDeltaSquared = velocityDelta.x * velocityDelta.x + velocityDelta.y * velocityDelta.y;
         dVar2 = ((relativePosition.x * relativePosition.x + relativePosition.y * relativePosition.y) - *combinedBallRadiusSquared) * velocityDeltaSquared * 4.0;
         if (dVar2 <= dVar1 * dVar1) {
@@ -35,7 +33,7 @@ void FUN_02b1b2d0(double *smallestTime, const Vector2D *ball1_position, const Ve
             if (DAT_04c8b998 <= dVar1) {
                 param_7_1 = *param_7;
                 dVar2 = dVar1 - DAT_04c8bc78;
-                if (dVar2 == param_7_1 || dVar2 < param_7_1 != (NAN(dVar2) || NAN(param_7_1))) goto LAB_02b1b3b0;
+                if (dVar2 == param_7_1 || dVar2 < param_7_1 != (std::isnan(dVar2) || std::isnan(param_7_1))) goto LAB_02b1b3b0;
             }
         }
     }
@@ -124,7 +122,7 @@ bool FUN_03606c80(const Vector2D *position, const Vector2D *velocity, const doub
         leftX = predicted.x;
         rightX = position->x;
     }
-    
+
     if (velocity->y > 0.0) {
         topY = position->y;
         bottomY = predicted.y;
@@ -155,25 +153,25 @@ void FUN_02b1b664(double *smallestTime,pos_vel_rad *pos_vel_rad,const Vector2D *
     double dVar4;
     double dVar5;
     double dVar6;
-    
+
     dVar3 = (pos_vel_rad->vel).x;
     dVar4 = (pos_vel_rad->vel).y;
     dVar2 = tableShapePoint->x - (pos_vel_rad->pos).x;
     dVar5 = tableShapePoint->y - (pos_vel_rad->pos).y;
     dVar1 = DAT_04c8b9a8 * -dVar3 * dVar2 - dVar4 * DAT_04c8b9a8 * dVar5;
-    if (dVar1 < DAT_04c8b998 != (NAN(dVar1) || NAN(DAT_04c8b998))) {
+    if (dVar1 < DAT_04c8b998 != (std::isnan(dVar1) || std::isnan(DAT_04c8b998))) {
         dVar6 = dVar3 * dVar3 + dVar4 * dVar4;
         dVar2 = dVar2 * dVar2 + dVar5 * dVar5;
         dVar3 = dVar6 * 4.0;
         dVar4 = pos_vel_rad->rad * pos_vel_rad->rad;
         dVar5 = dVar2 - (dVar1 * dVar1) / dVar3;
-        if (dVar5 < dVar4 != (NAN(dVar5) || NAN(dVar4))) {
+        if (dVar5 < dVar4 != (std::isnan(dVar5) || std::isnan(dVar4))) {
             dVar2 = sqrt(dVar1 * dVar1 - dVar3 * (dVar2 - dVar4));
             dVar1 = (-dVar1 - dVar2) / (dVar6 * DAT_04c8b9a8);
             if (DAT_04c8b998 <= dVar1) {
                 dVar3 = *smallestTime_2;
                 dVar2 = dVar1 - DAT_04c8bc78;
-                if (dVar2 == dVar3 || dVar2 < dVar3 != (NAN(dVar2) || NAN(dVar3))) goto LAB_02b1b754;
+                if (dVar2 == dVar3 || dVar2 < dVar3 != (std::isnan(dVar2) || std::isnan(dVar3))) goto LAB_02b1b754;
             }
         }
     }
@@ -188,9 +186,9 @@ bool Prediction::Ball::isBallPointCollision(double *smallestTime, const Point2D 
     pos_vel_rad.pos = this->predictedPosition;
     pos_vel_rad.vel = this->velocity;
     pos_vel_rad.rad = BALL_RADIUS;
-    
+
     double tempTime = *smallestTime;
-    
+
     FUN_02b1b664(&tempTime, &pos_vel_rad, &tableShapePoint, &tempTime);
 
     if (tempTime != DAT_04c8b9c0) {
@@ -216,7 +214,7 @@ void FUN_02b1b3cc(double *param_1, pos_vel_rad *pos_vel_rad, const Vector2D *par
     double dVar10;
     double dVar11;
     double dVar12;
-    
+
     dVar11 = (pos_vel_rad->pos).x;
     dVar12 = (pos_vel_rad->pos).y;
     dVar9 = param_4->x - param_3->x;
@@ -236,7 +234,7 @@ void FUN_02b1b3cc(double *param_1, pos_vel_rad *pos_vel_rad, const Vector2D *par
         if (DAT_04c8b998 < dVar6) {
             bVar1 = false;
             bVar2 = true;
-            if (!NAN(dVar6) && !NAN(DAT_04c8b9a0)) {
+            if (!std::isnan(dVar6) && !std::isnan(DAT_04c8b9a0)) {
                 bVar1 = dVar6 < DAT_04c8b9a0;
                 bVar2 = false;
             }
@@ -244,7 +242,7 @@ void FUN_02b1b3cc(double *param_1, pos_vel_rad *pos_vel_rad, const Vector2D *par
         if ((bVar1 != bVar2) && (dVar5 = (dVar9 * dVar12 - dVar10 * dVar11) / dVar5, DAT_04c8b998 < dVar5)) {
             dVar10 = *param_5;
             dVar9 = dVar5 - DAT_04c8bc78;
-            if ((dVar9 == dVar10 || dVar9 < dVar10 != (NAN(dVar9) || NAN(dVar10))) && (dVar3 = dVar8 * dVar4 + dVar7 * dVar3, dVar3 == DAT_04c8b998 || dVar3 < DAT_04c8b998 != (NAN(dVar3) || NAN(DAT_04c8b998)))) goto LAB_02b1b4dc;
+            if ((dVar9 == dVar10 || dVar9 < dVar10 != (std::isnan(dVar9) || std::isnan(dVar10))) && (dVar3 = dVar8 * dVar4 + dVar7 * dVar3, dVar3 == DAT_04c8b998 || dVar3 < DAT_04c8b998 != (std::isnan(dVar3) || std::isnan(DAT_04c8b998)))) goto LAB_02b1b4dc;
         }
     }
     dVar5 = DAT_04c8b9c0;
@@ -260,9 +258,9 @@ bool Prediction::Ball::isBallLineCollision(double *smallestTime, const Point2D &
     pos_vel_rad.pos = this->predictedPosition;
     pos_vel_rad.vel = this->velocity;
     pos_vel_rad.rad = BALL_RADIUS;
-    
+
     double tempTime = *smallestTime;
-    
+
     FUN_02b1b3cc(&tempTime, &pos_vel_rad, &tableShapePointA, &tableShapePointB, &tempTime);
 
     if (tempTime != DAT_04c8b9c0) {
