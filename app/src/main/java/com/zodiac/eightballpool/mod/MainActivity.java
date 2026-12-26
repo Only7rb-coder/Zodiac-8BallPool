@@ -36,6 +36,15 @@ import androidx.core.app.NotificationManagerCompat;
 
 public class MainActivity extends AppCompatActivity {
 
+    static {
+        try {
+            System.loadLibrary("zodiac");
+        } catch (UnsatisfiedLinkError error) {
+            android.util.Log.e(
+                "Zodiac", "Native companion library failed to load", error);
+        }
+    }
+
     // Logo stored in TelegramLogoBase64.java
     private static View floatingButtonView = null;
     private static final String NOTIFICATION_CHANNEL_ID = "zodiac8bp_panel";

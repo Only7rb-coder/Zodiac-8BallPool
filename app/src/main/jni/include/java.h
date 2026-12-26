@@ -10,7 +10,7 @@
 
 extern JavaVM* VM;
 
-string GetClassName(JNIEnv* env, jclass clazz) {
+inline string GetClassName(JNIEnv* env, jclass clazz) {
     jclass classClass = env->FindClass("java/lang/Class");
     if (!classClass) {
         LOGE("Failed to find Class class");
@@ -35,12 +35,12 @@ string GetClassName(JNIEnv* env, jclass clazz) {
     return className;
 }
 
-string GetClassName(JNIEnv* env, jobject object) {
+inline string GetClassName(JNIEnv* env, jobject object) {
     jclass objectClass = env->GetObjectClass(object);
     return GetClassName(env, objectClass);
 }
 
-string GetMethodName(JNIEnv* env, jobject method) {
+inline string GetMethodName(JNIEnv* env, jobject method) {
     jclass methodClass = env->FindClass("java/lang/reflect/Method");
     if (!methodClass) {
         LOGE("Failed to find Method class");
@@ -65,7 +65,7 @@ string GetMethodName(JNIEnv* env, jobject method) {
     return methodName;
 }
 
-jclass FindClass(JNIEnv* env, const char* name) {
+inline jclass FindClass(JNIEnv* env, const char* name) {
     if (!env || !name) return nullptr;
 
     jclass activityThreadClass = env->FindClass("android/app/ActivityThread");
@@ -202,7 +202,7 @@ jclass FindClass(JNIEnv* env, const char* name) {
     return clazz;
 }
 
-void __ORIENTATION__() {
+inline void __ORIENTATION__() {
     LOGI("Orientation monitor thread started");
     
     if (!VM) {
@@ -279,7 +279,7 @@ void __ORIENTATION__() {
 }
 
 
-std::string getClipboard(JNIEnv *env = nullptr) {
+inline std::string getClipboard(JNIEnv *env = nullptr) {
     if (!VM) return "";
 
     if (!env) {
@@ -354,7 +354,7 @@ std::string getClipboard(JNIEnv *env = nullptr) {
     return result;
 }
 
-std::string getAndroidID(JNIEnv *env = nullptr) {
+inline std::string getAndroidID(JNIEnv *env = nullptr) {
     if (!VM) return "";
 
     if (!env) {
@@ -412,7 +412,7 @@ std::string getAndroidID(JNIEnv *env = nullptr) {
 }
 
 
-JNIEnv* GetJNIEnv() {
+inline JNIEnv* GetJNIEnv() {
     JNIEnv* env;
     jint getEnvResult = VM->GetEnv((void**)&env, JNI_VERSION_1_6);
     if (getEnvResult == JNI_EDETACHED) {

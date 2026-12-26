@@ -33,16 +33,18 @@
 // ---------------------------------------------------------------------------
 // eglSwapBuffers hook (defined in menu/main.cpp, same TU)
 // ---------------------------------------------------------------------------
-typedef void (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
-void Draw(EGLDisplay dpy, EGLSurface surface);
+typedef EGLBoolean (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
+EGLBoolean Draw(EGLDisplay dpy, EGLSurface surface);
 extern EGLSwapBuffersFn _Draw;
 
 // Target package name — we only hook 8 Ball Pool.
 static constexpr char TARGET_PACKAGE[] = "com.miniclip.eightballpool";
+static constexpr char COMPANION_PACKAGE[] = "com.zodiac.eightballpool.mod";
 
 static JavaVM* g_VM = nullptr;
 JavaVM* VM = nullptr;  // defined here; declared extern in java.h / input.h
-static bool g_target_process = false;
+static std::atomic<bool> g_target_process{false};
+static std::atomic<bool> g_worker_started{false};
 static std::atomic<bool> g_hooks_installed{false};
 
 // Library base addresses (defined here, declared extern in zodiac/globals.h)
@@ -60,6 +62,18 @@ bool logged_in = false;
 
 std::atomic<long long> g_ExpiryTime{0};
 
+#if defined(__arm__)
+// The bundled ARMv7 OpenSSL archive uses this legacy compiler builtin, while
+// current NDK runtimes do not export it. Implement it with the modern atomic
+// builtin so it lowers to native ARMv7 atomic instructions.
+extern "C" int32_t zodiac_armv7_atomic_add_fetch_4(
+    volatile int32_t* ptr, int32_t value) asm("__sync_add_and_fetch_4");
+extern "C" int32_t zodiac_armv7_atomic_add_fetch_4(
+    volatile int32_t* ptr, int32_t value) {
+    return __atomic_add_fetch(ptr, value, __ATOMIC_SEQ_CST);
+}
+#endif
+
 // Screen dimensions and UI state (declared extern in zodiac/globals.h)
 int Width = 0;
 int Height = 0;
@@ -75,49 +89,9 @@ ScrambledVault g_Vault;
 // Package-name detection
 // ---------------------------------------------------------------------------
 static bool IsTargetPackage(JNIEnv* env) {
-    if (!env) return false;
-
-    // Read the process name from /proc/self/cmdline — reliable, no JNI needed.
-    std::string cmdline = getcmdline();
-    if (cmdline.find(TARGET_PACKAGE) != std::string::npos) {
-        return true;
-    }
-
-    // Fallback: check via ActivityThread currentApplication package name.
-    jclass threadClass = env->FindClass("android/app/ActivityThread");
-    if (!threadClass) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return false;
-    }
-    jmethodID currentApp = env->GetStaticMethodID(threadClass, "currentApplication", "()Landroid/app/Application;");
-    if (!currentApp) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        env->DeleteLocalRef(threadClass);
-        return false;
-    }
-    jobject app = env->CallStaticObjectMethod(threadClass, currentApp);
-    if (env->ExceptionCheck() || !app) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        env->DeleteLocalRef(threadClass);
-        return false;
-    }
-    jclass contextClass = env->FindClass("android/content/Context");
-    jmethodID getPkg = env->GetMethodID(contextClass, "getPackageName", "()Ljava/lang/String;");
-    jstring pkg = (jstring)env->CallObjectMethod(app, getPkg);
-    bool isTarget = false;
-    if (pkg) {
-        const char* pkgChars = env->GetStringUTFChars(pkg, nullptr);
-        if (pkgChars) {
-            isTarget = (std::string(pkgChars) == TARGET_PACKAGE);
-            env->ReleaseStringUTFChars(pkg, pkgChars);
-        }
-        env->DeleteLocalRef(pkg);
-    }
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    env->DeleteLocalRef(contextClass);
-    env->DeleteLocalRef(app);
-    env->DeleteLocalRef(threadClass);
-    return isTarget;
+    (void)env;
+    const char* processName = getcmdline();
+    return processName && std::strcmp(processName, TARGET_PACKAGE) == 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,10 +103,10 @@ static uintptr_t get8BPbase() {
     char line[512];
     while (fgets(line, sizeof(line), f)) {
         if (strstr(line, "libmain.so")) {
-            uintptr_t base = 0;
-            if (sscanf(line, "%lx", &base) == 1) {
+            unsigned long long base = 0;
+            if (sscanf(line, "%llx", &base) == 1) {
                 fclose(f);
-                return base;
+                return static_cast<uintptr_t>(base);
             }
         }
     }
@@ -220,16 +194,17 @@ static void InstallHooks() {
 }
 
 // ---------------------------------------------------------------------------
-// ImGui initialization (deferred until libmain is available)
+// Bounded runtime initialization. Rendering starts only from the EGL hook.
 // ---------------------------------------------------------------------------
-static void* ImGuiThread(void* arg) {
-    (void)arg;
-    // Wait for libmain to be ready before initializing ImGui (needs game state).
-    while (!libmain) {
+static void RuntimeWorker() {
+    for (int attempt = 0; attempt < 120; ++attempt) {
+        if (get8BPbase() != 0) {
+            InstallHooks();
+            return;
+        }
         sleep(1);
     }
-    __IMGUI__();
-    return nullptr;
+    LOGW("RuntimeWorker: timed out waiting for libmain.so");
 }
 
 // ---------------------------------------------------------------------------
@@ -238,88 +213,66 @@ static void* ImGuiThread(void* arg) {
 class ZodiacModule : public zygisk::ModuleBase {
 public:
     void onLoad(zygisk::Api* api, JNIEnv* env) override {
-        // VM is already captured by JNI_OnLoad; do not overwrite it.
-        (void)api;
-        (void)env;
-        LOGI("ZodiacModule::onLoad");
+        api_ = api;
+        env_ = env;
+        if (env_ && env_->GetJavaVM(&g_VM) == JNI_OK) {
+            VM = g_VM;
+        }
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
-        JNIEnv* env = nullptr;
-        (void)env;
-        (void)args;
-        LOGI("ZodiacModule::preAppSpecialize");
+        bool isTarget = false;
+        if (env_ && args) {
+            const char* niceName = env_->GetStringUTFChars(args->nice_name, nullptr);
+            if (niceName) {
+                isTarget = std::strcmp(niceName, TARGET_PACKAGE) == 0;
+                env_->ReleaseStringUTFChars(args->nice_name, niceName);
+            }
+            if (env_->ExceptionCheck()) env_->ExceptionClear();
+        } else {
+            isTarget = IsTargetPackage(nullptr);
+        }
+
+        g_target_process.store(isTarget);
+        if (!isTarget && api_) {
+            api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
+        }
     }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs* args) override {
-        JNIEnv* env = nullptr;
-        JavaVM* vm = nullptr;
-        // Retrieve the VM from the API table is not exposed directly;
-        // we stash it via a companion or rely on JNI_OnLoad-like pattern.
-        // Since Zygisk loads our .so via dlopen, JNI_OnLoad IS called
-        // before onLoad. We capture VM there.
-
-        if (!g_VM) {
-            LOGW("ZodiacModule::postAppSpecialize: VM not yet captured");
-            return;
-        }
-
-        jint getEnvResult = g_VM->GetEnv((void**)&env, JNI_VERSION_1_6);
-        if (getEnvResult == JNI_EDETACHED) {
-            if (g_VM->AttachCurrentThread(&env, nullptr) != 0) {
-                LOGW("ZodiacModule::postAppSpecialize: failed to attach thread");
-                return;
-            }
-        } else if (getEnvResult != JNI_OK) {
-            LOGW("ZodiacModule::postAppSpecialize: failed to get JNIEnv");
-            return;
-        }
-
-        // Read package name from the args (nice_name / se_info are not the
-        // package name, so we fall back to /proc/self/cmdline + ActivityThread).
-        g_target_process = IsTargetPackage(env);
-        if (!g_target_process) {
-            LOGI("ZodiacModule: not 8 Ball Pool (%s), skipping hooks",
-                 getcmdline());
-            if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
-            return;
-        }
+        (void)args;
+        if (!g_target_process.load() || g_worker_started.exchange(true)) return;
 
         LOGI("ZodiacModule: target process detected — %s", TARGET_PACKAGE);
-
-        // Start remote panel polling (non-blocking, detached thread).
-        QpRemotePanelStart();
-
-        // Launch ImGui + hook installer on a detached thread.
-        pthread([]() {
-            ImGuiThread(nullptr);
-        });
-
-        if (getEnvResult == JNI_EDETACHED) g_VM->DetachCurrentThread();
+        if (!pthread(RuntimeWorker)) {
+            g_worker_started.store(false);
+        }
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs* args) override {
         (void)args;
-        // Not needed for a game module.
+        if (api_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
 
-    void postServerSpecialize(const zygisk::ServerSpecializeArgs* args) override {
-        (void)args;
-        // Not needed for a game module.
-    }
+private:
+    zygisk::Api* api_ = nullptr;
+    JNIEnv* env_ = nullptr;
 };
 
 REGISTER_ZYGISK_MODULE(ZodiacModule)
 
 // ---------------------------------------------------------------------------
-// JNI_OnLoad — called when the .so is dlopen-ed by Zygisk.
-// Captures the JavaVM pointer for later use.
+// Companion APK entry point. Zygisk obtains the VM in ZodiacModule::onLoad;
+// plain native loading must not be assumed to invoke JNI_OnLoad.
 // ---------------------------------------------------------------------------
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     (void)reserved;
     g_VM = vm;
-    VM = vm;  // also set the global used by java.h / input.h
-    LOGI("JNI_OnLoad: VM captured");
+    VM = vm;
+    const char* processName = getcmdline();
+    if (processName && std::strcmp(processName, COMPANION_PACKAGE) == 0) {
+        QpRemotePanelStart();
+    }
     return JNI_VERSION_1_6;
 }
 

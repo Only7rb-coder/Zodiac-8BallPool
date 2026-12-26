@@ -18,29 +18,36 @@ static bool g_imguiReady = false;
 static EGLDisplay g_eglDpy = EGL_NO_DISPLAY;
 static EGLSurface g_eglSurf = EGL_NO_SURFACE;
 
+static bool UpdateSurfaceSize(EGLDisplay display, EGLSurface surface) {
+    EGLint width = 0;
+    EGLint height = 0;
+    if (!eglQuerySurface(display, surface, EGL_WIDTH, &width) ||
+        !eglQuerySurface(display, surface, EGL_HEIGHT, &height) ||
+        width <= 0 || height <= 0) {
+        return false;
+    }
+    Width = static_cast<int>(width);
+    Height = static_cast<int>(height);
+    screenCenter = {Width * 0.5, Height * 0.5};
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // eglSwapBuffers hook — calls ImGui render then the original eglSwapBuffers
 // ---------------------------------------------------------------------------
-typedef void (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
+typedef EGLBoolean (*EGLSwapBuffersFn)(EGLDisplay, EGLSurface);
 EGLSwapBuffersFn _Draw = nullptr;
 
-void Draw(EGLDisplay dpy, EGLSurface surface) {
-    // Capture EGL context on first call
-    if (g_eglDpy == EGL_NO_DISPLAY) {
-        g_eglDpy = dpy;
-        g_eglSurf = surface;
-    }
+EGLBoolean Draw(EGLDisplay dpy, EGLSurface surface) {
+    if (!_Draw) return EGL_FALSE;
 
-    // Run ImGui frame + render
-    __IMGUI__();
+    g_eglDpy = dpy;
+    g_eglSurf = surface;
 
-    // Call original eglSwapBuffers
-    if (_Draw) {
-        _Draw(dpy, surface);
-    } else {
-        // Fallback: call real eglSwapBuffers
-        eglSwapBuffers(dpy, surface);
-    }
+    // Run ImGui frame + render, then call only the saved original. Calling the
+    // public eglSwapBuffers symbol here could recurse back into this hook.
+    if (UpdateSurfaceSize(dpy, surface)) __IMGUI__();
+    return _Draw(dpy, surface);
 }
 
 // ---------------------------------------------------------------------------
