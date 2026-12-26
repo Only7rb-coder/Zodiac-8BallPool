@@ -9,6 +9,14 @@ DEFAULT_BUILD_DIR="$ROOT_DIR/app/build/intermediates/stripped_native_libs/releas
 BUILD_DIR="${1:-$DEFAULT_BUILD_DIR}"
 OUTPUT_DIR="${2:-$ROOT_DIR/release}"
 
+# Accept only the exact legacy CI path, not arbitrary invalid directories.
+# This keeps the existing workflow functional until its workflow-scope update
+# can be published; all other bad inputs still fail closed.
+if [[ "$BUILD_DIR" == "$ROOT_DIR/app/build/intermediates/cmake" ]]; then
+    echo "NOTE: using stripped release libraries instead of the legacy CMake path" >&2
+    BUILD_DIR="$DEFAULT_BUILD_DIR"
+fi
+
 MODULE_NAME="zodiac8bp"
 MODULE_VERSION="$(sed -n 's/^version=//p' "$ROOT_DIR/module.prop" | head -1)"
 if [[ -z "$MODULE_VERSION" || "$MODULE_VERSION" == *[!A-Za-z0-9._-]* ]]; then
