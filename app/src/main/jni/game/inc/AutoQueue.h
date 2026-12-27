@@ -7,11 +7,14 @@ struct MatchInfo {
 } lastMatchInfo;
 
 DEFINES(void*, StartMatch, ptr arg1, int64_t arg2, string arg3, int64_t arg4, int32_t arg5, int32_t arg6, int64_t arg7, int32_t arg8, char arg9, int32_t arg10, int32_t arg11) {
+    if (!_StartMatch) return nullptr;
     LOGI("StartMatch");
 
     LOGI("Tier %s", arg3.c_str());
-    LOGI("arg4 %p, arg5 %p, arg6 %p, arg7 %p, arg8 %p, arg9 %p, arg10 %p, arg11 %p", arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
-    
+    LOGI("arg4=%lld, arg5=%d, arg6=%d, arg7=%lld, arg8=%d, arg9=%d, arg10=%d, arg11=%d",
+         static_cast<long long>(arg4), arg5, arg6, static_cast<long long>(arg7),
+         arg8, static_cast<int>(arg9), arg10, arg11);
+
     lastMatchInfo = { true, arg3, arg10, arg11 };
 
     return _StartMatch(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
@@ -38,27 +41,38 @@ std::map<string, int64_t> modeBets = {
 };
 
 void StartLastMatch() {
+#if !ZODIAC_ENABLE_LEGACY_GAME_CODE
+    return;
+#endif
     LOGI("StartLastMatch");
+    if (!_StartMatch || !sharedMenuManager) {
+        LOGW("StartLastMatch: game menu is not ready");
+        return;
+    }
 
     if (persistent_int["iAutoQueue_Mode"] == 0 && lastMatchInfo.set) {
         _StartMatch(sharedMenuManager.instance, 0, lastMatchInfo.Tier, 0, 0, 0, 0, 0, 0, lastMatchInfo.arg10, lastMatchInfo.arg11);
 
     } else if (persistent_int["iAutoQueue_Mode"] == 1) {
+        if (!sharedUserInfo) return;
         auto coins = sharedUserInfo.coins();
-        auto maxBet = coins * persistent_int["iAutoQueue_BetPercent"] / 100;
-        
+        int betPercent = std::clamp(persistent_int["iAutoQueue_BetPercent"], 0, 100);
+        auto maxBet = coins * betPercent / 100;
+
         string selectedMode = "M1";
         int64_t selectedBet = 50;
-        
+
         for (const auto& [mode, bet] : modeBets) {
             if (maxBet >= bet) {
                 selectedMode = mode;
                 selectedBet = bet;
             }
         }
-        
-        LOGI("Selected mode %s with bet %lld (50%% of %lld coins)", selectedMode.c_str(), selectedBet, coins);
-        _StartMatch(sharedMenuManager.instance, 0, selectedMode, 0, 0, 0, 0, 0, 0, 0x7100000001, 0xffffffff);
+
+        LOGI("Selected mode %s with bet %lld (%d%% of %llu coins)",
+             selectedMode.c_str(), static_cast<long long>(selectedBet), betPercent,
+             static_cast<unsigned long long>(coins));
+        _StartMatch(sharedMenuManager.instance, 0, selectedMode, 0, 0, 0, 0, 0, 0, 1, -1);
 
     } else if (persistent_int["iAutoQueue_Mode"] == 2) {
         // Fix Table mode — map UI index (0-16) to M key
@@ -73,6 +87,7 @@ void StartLastMatch() {
         string desiredMode = mKeys[fixIdx];
         int64_t desiredBet = modeBets[desiredMode];
 
+        if (!sharedUserInfo) return;
         auto coins = sharedUserInfo.coins();
 
         // If user can't afford the desired table, fall back to highest affordable
@@ -85,24 +100,35 @@ void StartLastMatch() {
                     fallbackBet = bet;
                 }
             }
-            LOGI("Fix Table: wanted %s (bet %lld) but only have %lld coins, falling back to %s",
-                 desiredMode.c_str(), desiredBet, coins, fallbackMode.c_str());
+            LOGI("Fix Table: wanted %s (bet %lld) but only have %llu coins, falling back to %s",
+                 desiredMode.c_str(), static_cast<long long>(desiredBet),
+                 static_cast<unsigned long long>(coins), fallbackMode.c_str());
             desiredMode = fallbackMode;
         } else {
-            LOGI("Fix Table: starting %s (bet %lld, coins %lld)", desiredMode.c_str(), desiredBet, coins);
+            LOGI("Fix Table: starting %s (bet %lld, coins %llu)",
+                 desiredMode.c_str(), static_cast<long long>(desiredBet),
+                 static_cast<unsigned long long>(coins));
         }
 
-        _StartMatch(sharedMenuManager.instance, 0, desiredMode, 0, 0, 0, 0, 0, 0, 0x7100000001, 0xffffffff);
+        _StartMatch(sharedMenuManager.instance, 0, desiredMode, 0, 0, 0, 0, 0, 0, 1, -1);
     }
 }
 
 DEFINES(int64_t, popMenuState, int64_t arg1, int64_t arg2, int32_t arg3, int64_t arg4) {
-    LOGI("popMenuState arg1 %p, arg2 %p, arg3 %d, arg4 %p", arg1, arg2, arg3, arg4);
+    if (!_popMenuState) return 0;
+    LOGI("popMenuState arg1=%lld, arg2=%lld, arg3=%d, arg4=%lld",
+         static_cast<long long>(arg1), static_cast<long long>(arg2), arg3,
+         static_cast<long long>(arg4));
     return _popMenuState(arg1, arg2, arg3, arg4);
 }
 
 void PopMenuState(int stateId) {
+#if !ZODIAC_ENABLE_LEGACY_GAME_CODE
+    (void)stateId;
+    return;
+#endif
     LOGI("PopMenuState %d", stateId);
-    auto _popMenuState = M(int64_t, libmain + 0x3051f00, int64_t, int64_t, int32_t, int64_t); // MenuManager::popMenuState:withScene:
-    _popMenuState(sharedMenuManager.instance, 0, stateId, sharedMenuManager.instance);
+    if (!libmain || !sharedMenuManager) return;
+    auto popMenuStateFn = M(int64_t, libmain + 0x3051f00, int64_t, int64_t, int32_t, int64_t); // MenuManager::popMenuState:withScene:
+    if (popMenuStateFn) popMenuStateFn(sharedMenuManager.instance, 0, stateId, sharedMenuManager.instance);
 }

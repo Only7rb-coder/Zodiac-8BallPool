@@ -45,8 +45,9 @@ using namespace std;
 #define dword uint32_t
 #define qword uint64_t
 
-// Read a field at offset from a base pointer (game-memory access)
-#define F(type, address) mem_read<type>(address)
+// Legacy lvalue field access for validated game objects. Untrusted addresses
+// must use checked reads rather than this compatibility macro.
+#define F(type, address) (*reinterpret_cast<type*>(address))
 
 // Call a function at an address with args
 #define M(type, address, ...) reinterpret_cast<type(*)(__VA_ARGS__)>(address)
@@ -61,11 +62,12 @@ using namespace std;
 #define HOOK(pointer, func) ({                                                   \
     const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
     bool _hooked = false;                                                        \
+    _##func = nullptr;                                                           \
     if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
         A64HookFunction(reinterpret_cast<void*>(_hook_address),                   \
                         reinterpret_cast<void*>(func),                           \
                         reinterpret_cast<void**>(&_##func));                     \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
@@ -73,11 +75,12 @@ using namespace std;
 #define HOOK(pointer, func) ({                                                   \
     const uintptr_t _hook_address = reinterpret_cast<uintptr_t>(pointer);         \
     bool _hooked = false;                                                        \
+    _##func = nullptr;                                                           \
     if (_hook_address && _hook_address != reinterpret_cast<uintptr_t>(func)) {    \
         MSHookFunction(reinterpret_cast<void*>(_hook_address),                    \
                        reinterpret_cast<void*>(func),                            \
                        reinterpret_cast<void**>(&_##func));                      \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
@@ -89,7 +92,7 @@ using namespace std;
         if (!_##func) {                                                          \
             _##func = reinterpret_cast<decltype(_##func)>(_hook_address);         \
         }                                                                        \
-        _hooked = true;                                                          \
+        _hooked = (_##func != nullptr);                                          \
     }                                                                            \
     _hooked;                                                                     \
 })
@@ -107,9 +110,10 @@ using namespace std;
 // Utility helpers
 // ---------------------------------------------------------------------------
 static inline const char* rpart(const std::string& str, char c) {
+    thread_local std::string result;
     size_t pos = str.rfind(c);
-    if (pos == std::string::npos) return str.c_str();
-    return str.substr(pos + 1).c_str();
+    result = (pos == std::string::npos) ? str : str.substr(pos + 1);
+    return result.c_str();
 }
 
 static inline bool startswith(const std::string& str, const std::string& prefix) {
@@ -139,12 +143,12 @@ static inline std::vector<std::string> split(const std::string& s,
 
 // Read the process command line (/proc/self/cmdline)
 static inline const char* getcmdline() {
-    static char buf[4096];
+    thread_local char buf[4096] = {};
     int fd = open("/proc/self/cmdline", O_RDONLY);
-    if (fd < 0) return nullptr;
+    if (fd < 0) return "";
     ssize_t n = read(fd, buf, sizeof(buf) - 1);
     close(fd);
-    if (n <= 0) return nullptr;
+    if (n <= 0) return "";
     buf[n] = '\0';
     return buf;
 }
@@ -153,14 +157,20 @@ static inline void sleepm(int ms) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 }
 
-static inline void pthread(void (*func)(void)) {
-    pthread_t t;
-    pthread_create(&t, nullptr, [](void* arg) -> void* {
+static inline bool pthread(void (*func)(void)) {
+    if (!func) return false;
+    pthread_t t{};
+    int result = pthread_create(&t, nullptr, [](void* arg) -> void* {
         auto f = reinterpret_cast<void (*)(void)>(arg);
         f();
         return nullptr;
     }, reinterpret_cast<void*>(func));
+    if (result != 0) {
+        LOGE("pthread_create failed: %d", result);
+        return false;
+    }
     pthread_detach(t);
+    return true;
 }
 
 // Color constants (ImGui)

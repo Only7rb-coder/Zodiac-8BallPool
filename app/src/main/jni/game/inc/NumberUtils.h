@@ -6,21 +6,19 @@
 
 #include "GameConstants.h"
 
-#define NAN std::isnan
-
 static constexpr double DAT_04c8b998 = 0.0; // F(double, libmain + 0x4c8b998) // v56.13.0
 static constexpr double DAT_04c8bc98 = 4.71238898038; // F(double, libmain + 0x4c8bc98) // v56.13.0
 static constexpr double DAT_04c8ba00 = 1.57079632679; // F(double, libmain + 0x4c8ba00) // v56.13.0
 static constexpr double DAT_04c8b9f8 = 3.14159265359; // F(double, libmain + 0x4c8b9f8) // v56.13.0
 
-void FUN_02b1bfc0(double *param_1,const Vector2D *param_2) {
+inline void FUN_02b1bfc0(double *param_1,const Vector2D *param_2) {
     double *pdVar1;
     double dVar2;
     
     dVar2 = param_2->y;
     if (param_2->x == DAT_04c8b998) {
         pdVar1 = (double *)&DAT_04c8bc98;
-        if (dVar2 < DAT_04c8b998 == (NAN(dVar2) || NAN(DAT_04c8b998))) {
+        if (dVar2 < DAT_04c8b998 == (std::isnan(dVar2) || std::isnan(DAT_04c8b998))) {
             pdVar1 = (double *)&DAT_04c8ba00;
         }
         dVar2 = *pdVar1;
@@ -44,7 +42,7 @@ namespace NumberUtils {
         return std::round(value * 10000.0) / 10000.0; // AIMX Style: 4 decimal places precision
     }
 
-    double calcAngle(const Vec2d& delta) {
+    inline double calcAngle(const Vec2d& delta) {
         double angle;
         FUN_02b1bfc0(&angle, &delta); // USE ENGINE MATH: Fixes bounce mismatch
         return angle;
@@ -53,7 +51,7 @@ namespace NumberUtils {
     inline double calcAngle(Vec2d source, Vec2d Destination) { return calcAngle(source - Destination); }
 }
 
-double ShotPowerToPower(double shotPower) {
+inline double ShotPowerToPower(double shotPower) {
     auto maxPower = CUE_PROPERTIES_MAX_POWER;
     double ratio = 1.0 - (shotPower / maxPower);
     double power = 1.0 - ratio * ratio;

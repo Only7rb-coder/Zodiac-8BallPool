@@ -36,6 +36,20 @@ import androidx.core.app.NotificationManagerCompat;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static boolean nativeLoaded = false;
+
+    static {
+        try {
+            System.loadLibrary("zodiac");
+            nativeLoaded = true;
+        } catch (Throwable error) {
+            android.util.Log.e(
+                "Zodiac", "Native companion library failed to load", error);
+        }
+    }
+
+    private static native void nativeStartRemotePanel();
+
     // Logo stored in TelegramLogoBase64.java
     private static View floatingButtonView = null;
     private static final String NOTIFICATION_CHANNEL_ID = "zodiac8bp_panel";
@@ -109,8 +123,13 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         appContext = getApplicationContext();
-        prepareRemoteNotificationChannel(this);
-        requestNotificationPermissionIfNeeded(this);
+        try {
+            prepareRemoteNotificationChannel(this);
+            requestNotificationPermissionIfNeeded(this);
+            if (nativeLoaded) nativeStartRemotePanel();
+        } catch (Throwable error) {
+            android.util.Log.e("Zodiac", "Companion initialization failed", error);
+        }
         floatingbtn(this);
     }
 
@@ -138,6 +157,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** Called from the native remote-panel polling thread. Each notification id is shown once. */
     public static void showRemoteNotification(int notificationId, String title, String body) {
+        try {
         Context context = appContext;
         if (context == null || notificationId <= 0 || (title == null && body == null)) return;
         prepareRemoteNotificationChannel(context);
@@ -174,12 +194,16 @@ public class MainActivity extends AppCompatActivity {
             boundedIds.append(parts[i]);
         }
         preferences.edit().putString(SEEN_IDS_KEY, boundedIds.toString()).apply();
+        } catch (Throwable error) {
+            android.util.Log.e("Zodiac", "Remote notification failed", error);
+        }
     }
 
     /** Creates and shows the floating draggable button with the Telegram logo. */
     public static void floatingbtn(Activity activity) {
-        if (floatingButtonView != null) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || floatingButtonView != null) return;
 
+        try {
         WindowManager windowManager = (WindowManager) activity.getSystemService(Activity.WINDOW_SERVICE);
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -287,10 +311,14 @@ public class MainActivity extends AppCompatActivity {
 
         windowManager.addView(container, params);
         floatingButtonView = container;
+        } catch (Throwable error) {
+            floatingButtonView = null;
+            android.util.Log.e("Zodiac", "Floating view could not be created", error);
+        }
     }
 
     public static void removeFloatingBtn(Activity activity) {
-        if (floatingButtonView != null) {
+        if (activity != null && floatingButtonView != null) {
             WindowManager wm = (WindowManager) activity.getSystemService(Activity.WINDOW_SERVICE);
             try {
                 wm.removeView(floatingButtonView);
@@ -301,8 +329,17 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
         removeFloatingBtn(this);
+        synchronized (MainActivity.class) {
+            if (uiTone != null) {
+                try {
+                    uiTone.release();
+                } catch (Throwable ignored) {
+                }
+                uiTone = null;
+            }
+        }
+        super.onDestroy();
     }
 
     private static android.graphics.drawable.Drawable createRoundedBackground() {
