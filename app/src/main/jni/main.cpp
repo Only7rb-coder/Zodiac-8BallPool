@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cstring>
 #include <cstdio>
+#include <elf.h>
+#include <link.h>
 
 #include "include/logger.h"
 #include "include/includes.h"
@@ -32,6 +34,16 @@ extern EGLSwapBuffersFn _Draw;
 
 static constexpr char TARGET_PACKAGE[] = "com.miniclip.eightballpool";
 static constexpr char COMPANION_PACKAGE[] = "com.zodiac.eightballpool.mod";
+
+#ifndef ZODIAC_DIAGNOSTIC_LOGGING
+#define ZODIAC_DIAGNOSTIC_LOGGING 0
+#endif
+#if ZODIAC_DIAGNOSTIC_LOGGING
+#define ZODIAC_DIAG(...) \
+    __android_log_print(ANDROID_LOG_INFO, "ZodiacDiag", __VA_ARGS__)
+#else
+#define ZODIAC_DIAG(...) ((void)0)
+#endif
 
 static JavaVM* g_VM = nullptr;
 JavaVM* VM = nullptr;
@@ -106,6 +118,208 @@ static uintptr_t get8BPbase() {
     return base;
 }
 
+struct RuntimeElfInfo {
+    uintptr_t base = 0;
+    size_t mappingSize = 0;
+    std::string pathname;
+};
+
+static constexpr size_t MIN_RUNTIME_ELF_MAPPING = 1024 * 1024;
+static constexpr size_t MAX_RUNTIME_ELF_PROGRAM_HEADERS = 128;
+static constexpr size_t MAX_XHOOK_PATH_LENGTH = 400;
+
+static bool IsExactGameDataPath(const std::string& path) {
+    const std::string directPrefix =
+        std::string("/data/data/") + TARGET_PACKAGE + "/";
+    if (path.rfind(directPrefix, 0) == 0) return true;
+
+    const auto matchesUserPrefix = [&path](const char* root) {
+        const std::string prefix(root);
+        if (path.rfind(prefix, 0) != 0) return false;
+
+        size_t cursor = prefix.size();
+        const size_t digitsBegin = cursor;
+        while (cursor < path.size() && path[cursor] >= '0' && path[cursor] <= '9') {
+            ++cursor;
+        }
+        if (cursor == digitsBegin) return false;
+
+        const std::string packageSuffix = std::string("/") + TARGET_PACKAGE + "/";
+        return cursor + packageSuffix.size() <= path.size() &&
+               path.compare(cursor, packageSuffix.size(), packageSuffix) == 0;
+    };
+    return matchesUserPrefix("/data/user/") ||
+           matchesUserPrefix("/data/user_de/");
+}
+
+static bool IsDeletedMappingPath(const std::string& path) {
+    static constexpr char suffix[] = " (deleted)";
+    const size_t suffixLength = sizeof(suffix) - 1;
+    return path.size() >= suffixLength &&
+           path.compare(path.size() - suffixLength, suffixLength, suffix) == 0;
+}
+
+static bool CheckedAddressAdd(uintptr_t base, uint64_t offset, uintptr_t* result) {
+    if (!result || offset > UINTPTR_MAX || base > UINTPTR_MAX - offset) return false;
+    *result = base + static_cast<uintptr_t>(offset);
+    return true;
+}
+
+static bool ValidateRuntimeElf(const RuntimeElfInfo& candidate) {
+    if (!candidate.base || candidate.mappingSize < MIN_RUNTIME_ELF_MAPPING) return false;
+
+    ElfW(Ehdr) header{};
+    if (!read_checked_memory(candidate.base, &header, sizeof(header))) return false;
+    if (std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+        header.e_ident[EI_DATA] != ELFDATA2LSB ||
+        header.e_ident[EI_VERSION] != EV_CURRENT ||
+        header.e_type != ET_DYN || header.e_version != EV_CURRENT ||
+        header.e_ehsize != sizeof(ElfW(Ehdr))) {
+        return false;
+    }
+
+#if defined(__aarch64__)
+    if (header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_machine != EM_AARCH64) {
+        return false;
+    }
+#elif defined(__arm__)
+    if (header.e_ident[EI_CLASS] != ELFCLASS32 || header.e_machine != EM_ARM) {
+        return false;
+    }
+#else
+    return false;
+#endif
+
+    // xhook walks this table directly. Validate its complete readable range and
+    // the two segment types its parser requires before permitting a refresh.
+    if (header.e_phnum == 0 ||
+        header.e_phnum > MAX_RUNTIME_ELF_PROGRAM_HEADERS ||
+        header.e_phentsize != sizeof(ElfW(Phdr)) ||
+        header.e_phoff < header.e_ehsize) {
+        return false;
+    }
+    const uint64_t programTableSize =
+        static_cast<uint64_t>(header.e_phnum) * sizeof(ElfW(Phdr));
+    if (header.e_phoff > candidate.mappingSize ||
+        programTableSize > candidate.mappingSize - header.e_phoff) {
+        return false;
+    }
+
+    ElfW(Phdr) firstLoad{};
+    ElfW(Phdr) dynamicSegment{};
+    bool hasFirstLoad = false;
+    bool hasDynamic = false;
+    for (size_t index = 0; index < header.e_phnum; ++index) {
+        uintptr_t address = 0;
+        const uint64_t offset = static_cast<uint64_t>(header.e_phoff) +
+                                index * sizeof(ElfW(Phdr));
+        ElfW(Phdr) programHeader{};
+        if (!CheckedAddressAdd(candidate.base, offset, &address) ||
+            !read_checked_memory(address, &programHeader, sizeof(programHeader))) {
+            return false;
+        }
+        if (!hasFirstLoad && programHeader.p_type == PT_LOAD &&
+            programHeader.p_offset == 0) {
+            firstLoad = programHeader;
+            hasFirstLoad = true;
+        }
+        if (!hasDynamic && programHeader.p_type == PT_DYNAMIC) {
+            dynamicSegment = programHeader;
+            hasDynamic = true;
+        }
+    }
+    if (!hasFirstLoad || !hasDynamic ||
+        firstLoad.p_memsz < sizeof(ElfW(Ehdr)) ||
+        candidate.base < firstLoad.p_vaddr ||
+        dynamicSegment.p_memsz < sizeof(ElfW(Dyn)) ||
+        dynamicSegment.p_memsz > 1024 * 1024 ||
+        dynamicSegment.p_memsz % sizeof(ElfW(Dyn)) != 0) {
+        return false;
+    }
+
+    const uintptr_t bias = candidate.base - firstLoad.p_vaddr;
+    uintptr_t dynamicAddress = 0;
+    if (!CheckedAddressAdd(bias, dynamicSegment.p_vaddr, &dynamicAddress) ||
+        dynamicSegment.p_memsz > SIZE_MAX ||
+        !is_mapped_range(dynamicAddress, static_cast<size_t>(dynamicSegment.p_memsz),
+                         PROT_READ)) {
+        return false;
+    }
+
+    // Require a terminator inside the validated dynamic segment so xhook cannot
+    // walk beyond it while looking up symbols and relocation tables.
+    const size_t dynamicCount =
+        static_cast<size_t>(dynamicSegment.p_memsz) / sizeof(ElfW(Dyn));
+    for (size_t index = 0; index < dynamicCount; ++index) {
+        uintptr_t address = 0;
+        ElfW(Dyn) entry{};
+        if (!CheckedAddressAdd(dynamicAddress, index * sizeof(ElfW(Dyn)), &address) ||
+            !read_checked_memory(address, &entry, sizeof(entry))) {
+            return false;
+        }
+        if (entry.d_tag == DT_NULL) return true;
+    }
+    return false;
+}
+
+static bool FindRuntimeGameElf(RuntimeElfInfo* result) {
+    if (!result) return false;
+    *result = RuntimeElfInfo{};
+
+    FILE* maps = std::fopen("/proc/self/maps", "r");
+    if (!maps) return false;
+
+    char line[2048];
+    while (std::fgets(line, sizeof(line), maps)) {
+        unsigned long long start = 0;
+        unsigned long long end = 0;
+        unsigned long long fileOffset = 0;
+        char permissions[5] = {};
+        char path[1024] = {};
+        const int fields = std::sscanf(
+            line, "%llx-%llx %4s %llx %*s %*s %1023[^\n]",
+            &start, &end, permissions, &fileOffset, path);
+        if (fields != 5 || fileOffset != 0 || start == 0 || end <= start ||
+            start > UINTPTR_MAX || end > UINTPTR_MAX ||
+            permissions[0] != 'r' || permissions[2] != 'x' ||
+            permissions[3] != 'p') {
+            continue;
+        }
+
+        const std::string pathname(path);
+        const unsigned long long mappingSize = end - start;
+        if (mappingSize < MIN_RUNTIME_ELF_MAPPING || mappingSize > SIZE_MAX ||
+            pathname.empty() || pathname.size() > MAX_XHOOK_PATH_LENGTH ||
+            !IsDeletedMappingPath(pathname) || !IsExactGameDataPath(pathname)) {
+            continue;
+        }
+
+        RuntimeElfInfo candidate{
+            static_cast<uintptr_t>(start), static_cast<size_t>(mappingSize), pathname};
+        if (ValidateRuntimeElf(candidate) && candidate.mappingSize > result->mappingSize) {
+            *result = candidate;
+        }
+    }
+    std::fclose(maps);
+    return result->base != 0;
+}
+
+// xhook uses POSIX basic regular expressions. Anchor and escape the complete
+// maps pathname, including its literal " (deleted)" suffix, so no system ELF or
+// second game ELF can match the rendering registration.
+static std::string EscapeXhookPath(const std::string& pathname) {
+    std::string escaped;
+    escaped.reserve(pathname.size() * 2);
+    for (const char value : pathname) {
+        if (value == '.' || value == '[' || value == '\\' ||
+            value == '*' || value == '^' || value == '$') {
+            escaped.push_back('\\');
+        }
+        escaped.push_back(value);
+    }
+    return escaped;
+}
+
 DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
     g_gameManagerInstance.store(arg1, std::memory_order_release);
     if (!_setActiveVisualCue) {
@@ -115,44 +329,74 @@ DEFINES(int32_t, setActiveVisualCue, ptr arg1) {
     return _setActiveVisualCue(arg1);
 }
 
-static void InstallHooks() {
-    if (g_hooks_attempted.exchange(true)) return;
+static bool RegisterEglHook(const RuntimeElfInfo& runtimeElf) {
+    const std::string exactPath = "^" + EscapeXhookPath(runtimeElf.pathname) + "$";
+    const int registration = xhook_register(
+        exactPath.c_str(), "eglSwapBuffers",
+        reinterpret_cast<void*>(&Draw), reinterpret_cast<void**>(&_Draw));
+    if (registration != 0) {
+        ZODIAC_DIAG("RegisterEglHook: exact-path registration failed: %d", registration);
+        return false;
+    }
+    ZODIAC_DIAG("RegisterEglHook: registered eglSwapBuffers for one runtime game ELF");
+    return true;
+}
 
+static void InstallHooks(const RuntimeElfInfo& runtimeElf) {
+    if (g_hooks_attempted.exchange(true)) return;
+    ZODIAC_DIAG("InstallHooks: entered");
+
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
     libmain = get8BPbase();
     if (!libmain) {
         g_hooks_attempted.store(false);
+        ZODIAC_DIAG("InstallHooks: legacy libmain.so base unavailable");
         return;
     }
     LOGI("InstallHooks: libmain base resolved");
-
-    // xhook matches the ELF containing the call site. Restrict replacement to
-    // the target app's own native libraries; matching libEGL.so itself does
-    // not reliably intercept the game's eglSwapBuffers call sites.
-    xhook_clear();
-    xhook_enable_sigsegv_protection(0);
-    _Draw = nullptr;
-    const int eglRegistration = xhook_register(
-        ".*/com\\.miniclip\\.eightballpool/.*", "eglSwapBuffers",
-        reinterpret_cast<void*>(Draw), reinterpret_cast<void**>(&_Draw));
-
-#if ZODIAC_ENABLE_LEGACY_GAME_CODE
-    const bool inputRegistered = __INPUT__();
-    if (!inputRegistered) LOGW("InstallHooks: legacy input hook registration failed");
+#else
+    libmain = 0;
 #endif
 
-    if (eglRegistration != 0) {
-        LOGW("InstallHooks: eglSwapBuffers registration failed: %d", eglRegistration);
+    // EGL and any explicitly enabled legacy input hooks share exactly one
+    // registration/refresh lifecycle. Never patch the shared libEGL.so text.
+    xhook_clear();
+    xhook_enable_sigsegv_protection(0);
+    xhook_enable_debug(ZODIAC_DIAGNOSTIC_LOGGING ? 1 : 0);
+    _Draw = nullptr;
+    g_renderHookReady.store(false);
+    if (!RegisterEglHook(runtimeElf)) {
+        xhook_clear();
         return;
     }
 
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
+    if (!__INPUT__()) LOGW("InstallHooks: legacy input hook registration failed");
+#endif
+
     const int refreshResult = xhook_refresh(0);
-    const bool renderReady = refreshResult == 0 && _Draw != nullptr;
-    g_renderHookReady.store(renderReady);
-    if (!renderReady) {
-        LOGW("InstallHooks: eglSwapBuffers hook unavailable (refresh=%d)", refreshResult);
-    } else {
-        LOGI("InstallHooks: eglSwapBuffers hook ready");
+    if (refreshResult != 0) {
+        _Draw = nullptr;
+        LOGW("InstallHooks: shared xhook refresh failed: %d", refreshResult);
+        ZODIAC_DIAG("InstallHooks: shared xhook refresh failed: %d", refreshResult);
+        return;
     }
+
+    uintptr_t originalAddress = reinterpret_cast<uintptr_t>(_Draw);
+#if defined(__arm__)
+    originalAddress &= ~static_cast<uintptr_t>(1);
+#endif
+    if (!_Draw || _Draw == &Draw ||
+        !is_mapped_range(originalAddress, sizeof(uint32_t), PROT_READ | PROT_EXEC)) {
+        _Draw = nullptr;
+        LOGW("InstallHooks: no valid eglSwapBuffers PLT original was preserved");
+        ZODIAC_DIAG("InstallHooks: no compatible eglSwapBuffers relocation found");
+        return;
+    }
+
+    g_renderHookReady.store(true);
+    LOGI("InstallHooks: runtime game ELF eglSwapBuffers PLT hook ready");
+    ZODIAC_DIAG("InstallHooks: runtime game ELF eglSwapBuffers PLT hook ready");
 
 #if ZODIAC_ENABLE_LEGACY_GAME_CODE
     if (is_valid_libmain_offset(libmain, 0x2d911e0)) {
@@ -169,16 +413,34 @@ static void InstallHooks() {
 }
 
 static void RuntimeWorker() {
-    // libmain is used as an app-native-load readiness marker for call-site
-    // hooking. No stale game address is dereferenced in default safe mode.
+    ZODIAC_DIAG("RuntimeWorker: started");
     for (int attempt = 0; attempt < 120; ++attempt) {
-        if (get8BPbase() != 0) {
-            InstallHooks();
+        RuntimeElfInfo runtimeElf;
+        if (FindRuntimeGameElf(&runtimeElf)) {
+            // Publish only the already validated runtime identity for the
+            // independent Stage B status/probe. This does not alter hooking.
+            ZodiacInspectionPublishRuntimeElf(runtimeElf.base, runtimeElf.mappingSize);
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
+            if (!get8BPbase()) {
+                sleep(1);
+                continue;
+            }
+#endif
+            ZODIAC_DIAG(
+                "RuntimeWorker: validated runtime game ELF base=%p size=%llu path=%s",
+                reinterpret_cast<void*>(runtimeElf.base),
+                static_cast<unsigned long long>(runtimeElf.mappingSize),
+                runtimeElf.pathname.c_str());
+            InstallHooks(runtimeElf);
             return;
+        }
+        if ((attempt + 1) % 15 == 0) {
+            ZODIAC_DIAG("RuntimeWorker: still waiting for a validated runtime game ELF");
         }
         sleep(1);
     }
-    LOGW("RuntimeWorker: timed out waiting for libmain.so");
+    LOGW("RuntimeWorker: timed out waiting for a validated runtime game ELF");
+    ZODIAC_DIAG("RuntimeWorker: timed out waiting for a validated runtime game ELF");
 }
 
 class ZodiacModule : public zygisk::ModuleBase {
@@ -187,6 +449,7 @@ public:
         api_ = api;
         env_ = env;
         if (env_ && env_->GetJavaVM(&g_VM) == JNI_OK) VM = g_VM;
+        ZODIAC_DIAG("onLoad: api=%d env=%d", api_ != nullptr, env_ != nullptr);
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
@@ -205,11 +468,18 @@ public:
         }
 
         g_target_process.store(isTarget);
+        ZODIAC_DIAG(
+            "preAppSpecialize: target=%d env=%d args=%d nice_name=%d cmdline_target=%d",
+            isTarget, env_ != nullptr, args != nullptr,
+            args && args->nice_name, IsTargetPackage());
         if (!isTarget && api_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs* args) override {
         (void)args;
+        ZODIAC_DIAG(
+            "postAppSpecialize: target=%d worker_already_started=%d",
+            g_target_process.load(), g_worker_started.load());
         if (!g_target_process.load() || g_worker_started.exchange(true)) return;
 
         PACKAGE_NAME = TARGET_PACKAGE;
