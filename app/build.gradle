@@ -11,6 +11,14 @@ if (!appVersionName || !appVersionCode?.isInteger()) {
     throw new GradleException('module.prop must contain valid version and versionCode values')
 }
 def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
+def diagnosticLogging = project.findProperty('ZODIAC_DIAGNOSTIC_LOGGING') ?: 'OFF'
+// Independent Stage B compile gates. Every gate defaults OFF; the testing
+// command opts into only the checked base probe. Runtime switches also start OFF.
+def inspectionBase = project.findProperty('ZODIAC_ENABLE_INSPECTION_BASE') ?: 'OFF'
+def inspectionGameManager = project.findProperty('ZODIAC_ENABLE_INSPECTION_GAME_MANAGER') ?: 'OFF'
+def inspectionTable = project.findProperty('ZODIAC_ENABLE_INSPECTION_TABLE') ?: 'OFF'
+def inspectionBalls = project.findProperty('ZODIAC_ENABLE_INSPECTION_BALLS') ?: 'OFF'
+def inspectionVisualCue = project.findProperty('ZODIAC_ENABLE_INSPECTION_VISUAL_CUE') ?: 'OFF'
 
 android {
     namespace 'com.zodiac.eightballpool.mod'
@@ -34,7 +42,14 @@ android {
         }
         externalNativeBuild {
             cmake {
-                arguments "-DAPP_VERSION=${appVersionName}", "-DREMOTE_APP_ID=${remoteAppId}"
+                arguments "-DAPP_VERSION=${appVersionName}",
+                          "-DREMOTE_APP_ID=${remoteAppId}",
+                          "-DZODIAC_DIAGNOSTIC_LOGGING=${diagnosticLogging}",
+                          "-DZODIAC_ENABLE_INSPECTION_BASE=${inspectionBase}",
+                          "-DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=${inspectionGameManager}",
+                          "-DZODIAC_ENABLE_INSPECTION_TABLE=${inspectionTable}",
+                          "-DZODIAC_ENABLE_INSPECTION_BALLS=${inspectionBalls}",
+                          "-DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=${inspectionVisualCue}"
                 targets "zodiac"
             }
         }

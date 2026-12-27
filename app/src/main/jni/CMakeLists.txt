@@ -7,6 +7,22 @@ project(zodiac C CXX ASM)
 option(ZODIAC_ENABLE_LEGACY_GAME_CODE
     "Enable unverified legacy offsets, object layouts, input hooks, and automation (requires a separately validated game profile)"
     OFF)
+option(ZODIAC_DIAGNOSTIC_LOGGING
+    "Emit explicit Zygisk lifecycle diagnostics even when NDEBUG disables normal logging"
+    OFF)
+
+# Stage B read-only gates. Each gate also has an independent runtime menu
+# switch that defaults OFF. Object gates do not supply or validate offsets.
+option(ZODIAC_ENABLE_INSPECTION_BASE
+    "Compile the checked runtime-ELF/base inspection probe" OFF)
+option(ZODIAC_ENABLE_INSPECTION_GAME_MANAGER
+    "Compile the GameManager pointer-readability probe (no field layout)" OFF)
+option(ZODIAC_ENABLE_INSPECTION_TABLE
+    "Compile the Table inspection gate (requires a future validated profile)" OFF)
+option(ZODIAC_ENABLE_INSPECTION_BALLS
+    "Compile the ball-list inspection gate (requires a future validated profile)" OFF)
+option(ZODIAC_ENABLE_INSPECTION_VISUAL_CUE
+    "Compile the VisualCue inspection gate (requires a future validated profile)" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,6 +83,8 @@ set(ZODIAC_SRCS
     main.cpp
     mod/remote_panel.cpp
     menu/icons.cpp
+    menu/safe_input.cpp
+    menu/staged_inspection.cpp
 
     # Image UI (Dear ImGui)
     # Unity translation unit: includes ImGui core, backends, and custom theme.
@@ -139,6 +157,24 @@ if (ZODIAC_ENABLE_LEGACY_GAME_CODE)
 else ()
     target_compile_definitions(zodiac PRIVATE ZODIAC_ENABLE_LEGACY_GAME_CODE=0)
 endif ()
+if (ZODIAC_DIAGNOSTIC_LOGGING)
+    target_compile_definitions(zodiac PRIVATE ZODIAC_DIAGNOSTIC_LOGGING=1)
+else ()
+    target_compile_definitions(zodiac PRIVATE ZODIAC_DIAGNOSTIC_LOGGING=0)
+endif ()
+
+foreach (STAGED_FLAG
+        ZODIAC_ENABLE_INSPECTION_BASE
+        ZODIAC_ENABLE_INSPECTION_GAME_MANAGER
+        ZODIAC_ENABLE_INSPECTION_TABLE
+        ZODIAC_ENABLE_INSPECTION_BALLS
+        ZODIAC_ENABLE_INSPECTION_VISUAL_CUE)
+    if (${STAGED_FLAG})
+        target_compile_definitions(zodiac PRIVATE ${STAGED_FLAG}=1)
+    else ()
+        target_compile_definitions(zodiac PRIVATE ${STAGED_FLAG}=0)
+    endif ()
+endforeach ()
 
 target_link_libraries(zodiac PRIVATE
     android

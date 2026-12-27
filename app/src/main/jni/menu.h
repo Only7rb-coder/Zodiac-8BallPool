@@ -9,13 +9,18 @@
 // ============================================================================
 
 #include "include/includes.h"
+#include "include/java.h"
 #include "include/ArabicFix.h"
 
+// The menu-only translation unit must not even see legacy game declarations.
+// They are available only to an explicitly enabled legacy profile build.
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
 #include "game.h"
 #include "game/inc/PocketEffect.h"
 #include "game/inc/ImpactEffect.h"
 #include "game/Ruleset.h"
 #include "game/inc/AutoPlay.h"
+#endif
 
 #include "imgui/inc/8bp.h"
 #include <imgui/imgui.h>
@@ -36,10 +41,14 @@
 #include <algorithm>
 #include <cstdint>
 
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
 #include "mod/keylogin.h"
 #include "mod/remote_panel.h"
+#endif
 #include "menu/icons.h"        // extern declarations for embedded icon assets
 #include "menu/draw.h"         // drawing helpers (gradients, neon, text)
+#include "menu/safe_input.h"   // independent menu-only Android input bridge
+#include "menu/staged_inspection.h" // independent, gated read-only probes
 
 using namespace ImGui;
 using namespace std;
