@@ -16,6 +16,7 @@
 #ifndef ZODIAC_ENABLE_LEGACY_GAME_CODE
 #define ZODIAC_ENABLE_LEGACY_GAME_CODE 0
 #endif
+#include "zodiac/staged_features.h"
 
 extern std::string PACKAGE_NAME;
 extern uintptr_t libmain;
