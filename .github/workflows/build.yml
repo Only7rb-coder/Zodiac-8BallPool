@@ -405,9 +405,9 @@ jobs:
           OUTPUT_DIR=${{ runner.temp }}/release
           mkdir -p "$BUILD_DIR/arm64-v8a" "$BUILD_DIR/armeabi-v7a" "$OUTPUT_DIR"
 
-          # Place the downloaded Release libraries where the packager expects them.
-          cp "${{ runner.temp }}/pkg-libs/arm64-v8a/libzodiac.so" "$BUILD_DIR/arm64-v8a/libzodiac.so"
-          cp "${{ runner.temp }}/pkg-libs/armeabi-v7a/libzodiac.so" "$BUILD_DIR/armeabi-v7a/libzodiac.so"
+          # Downloaded artifacts already land in pkg-libs/<abi>/libzodiac.so,
+          # which is exactly the BUILD_DIR layout the packager expects.
+          ls -l "${{ runner.temp }}/pkg-libs/arm64-v8a/" "${{ runner.temp }}/pkg-libs/armeabi-v7a/"
 
           # Universal package (both supported ABIs).
           bash scripts/package_module.sh --abi universal --build-dir "$BUILD_DIR" --output-dir "$OUTPUT_DIR"
