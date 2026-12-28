@@ -1,6 +1,6 @@
 #include "zodiac/synthetic_test.h"
 
-#include "tests/synthetic/billiards_math.h"
+#include "billiards_math.h"
 
 #include "zodiac/diagnostic.h"
 #include "zodiac/memory.h"
