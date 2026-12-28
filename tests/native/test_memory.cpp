@@ -6,9 +6,6 @@
 #include "zodiac/memory.h"
 #include "zodiac/types.h"
 
-// A readable, mapped object whose address we can safely probe on host Linux.
-static int g_probe_value = 4242;
-
 REGISTER_TEST(checked_address_add_normal) {
     ptr result = 0;
     TEST_ASSERT(CheckedAddressAdd(0x1000, 0x100, &result));
@@ -51,19 +48,24 @@ REGISTER_TEST(read_bounded_rejects_bad_args) {
 }
 
 REGISTER_TEST(read_bounded_reads_local_object) {
+    // Use a stack-allocated probe value: stack memory is always mapped and
+    // readable, making this test reliable across CI runners with different
+    // ASLR / memory layouts.
+    int probe_value = 4242;
     ptr out = 0;
     size_t length = 0;
-    TEST_ASSERT(ReadBounded(reinterpret_cast<ptr>(&g_probe_value),
-                            sizeof(g_probe_value), &out, sizeof(g_probe_value),
+    TEST_ASSERT(ReadBounded(reinterpret_cast<ptr>(&probe_value),
+                            sizeof(probe_value), &out, sizeof(probe_value),
                             &length));
     TEST_ASSERT_EQ(out, 4242);
-    TEST_ASSERT_EQ(length, sizeof(g_probe_value));
+    TEST_ASSERT_EQ(length, sizeof(probe_value));
     return true;
 }
 
 REGISTER_TEST(is_mapped_range_stack) {
+    int probe_value = 0;
     TEST_ASSERT(is_mapped_range(
-        reinterpret_cast<ptr>(&g_probe_value), sizeof(g_probe_value),
+        reinterpret_cast<ptr>(&probe_value), sizeof(probe_value),
         PROT_READ));
     return true;
 }
@@ -76,8 +78,9 @@ REGISTER_TEST(is_mapped_range_rejects_invalid) {
 }
 
 REGISTER_TEST(mem_read_checked_fallback) {
+    int probe_value = 4242;
     int value = mem_read_checked<int>(
-        reinterpret_cast<ptr>(&g_probe_value), -1);
+        reinterpret_cast<ptr>(&probe_value), -1);
     TEST_ASSERT_EQ(value, 4242);
     int bad = mem_read_checked<int>(0x1, -7);
     TEST_ASSERT_EQ(bad, -7);
