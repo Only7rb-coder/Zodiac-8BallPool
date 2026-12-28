@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <string>
 
+namespace zodiac {
+
 // Run the full synthetic billiards test suite. Returns true when every test
 // passes. Safe to call repeatedly; results are cached.
 bool RunSyntheticBilliardsTests();
