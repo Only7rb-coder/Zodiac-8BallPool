@@ -108,7 +108,7 @@ inline bool IsAligned(ptr address) {
 
 // Reads at most max_length bytes from a mapped range, failing closed when the
 // requested length would overrun the readable mapping. length_out receives the
-// number of bytes actually validated as readable (may be less than requested).
+// number of bytes actually read.
 inline bool ReadBounded(ptr address, size_t requested, void* destination,
                         size_t max_length, size_t* length_out = nullptr) {
     if (!destination || requested == 0 || requested > max_length || !address ||
@@ -116,7 +116,17 @@ inline bool ReadBounded(ptr address, size_t requested, void* destination,
         return false;
     }
     const size_t length = std::min(requested, max_length);
+#if defined(__NR_process_vm_readv)
+    // Read directly via process_vm_readv; avoids /proc/self/maps parsing which
+    // can be unreliable on some kernels / CI runners.
+    struct iovec local { destination, length };
+    struct iovec remote { reinterpret_cast<void*>(address), length };
+    const ssize_t result = syscall(
+        __NR_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+    if (result != static_cast<ssize_t>(length)) return false;
+#else
     if (!read_checked_memory(address, destination, length)) return false;
+#endif
     if (length_out) *length_out = length;
     return true;
 }
