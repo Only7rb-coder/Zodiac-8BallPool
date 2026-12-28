@@ -97,16 +97,11 @@ set(ZODIAC_SRCS
     include/zodiac/diagnostic.cpp
 
     # Image UI (Dear ImGui).
-    # root imgui.cpp is a unity TU that pulls in src/imgui.cpp + stb_image +
-    # custom_theme.cpp (compiled exactly once there). The draw, widgets and
-    # tables back-ends plus the Android/OpenGL3 integration are separate
-    # translation units and must be compiled explicitly.
+    # root imgui.cpp is a complete unity TU: it includes src/imgui.cpp,
+    # src/imgui_draw.cpp, src/imgui_tables.cpp, src/imgui_widgets.cpp, both
+    # Android/OpenGL3 backends, stb_image, and custom_theme.cpp. Compile it
+    # exactly once; do NOT list those files again or symbols will duplicate.
     ${EXTERNAL_DIR}/imgui/imgui.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp
