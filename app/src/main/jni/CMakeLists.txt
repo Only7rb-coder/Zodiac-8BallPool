@@ -94,7 +94,7 @@ set(ZODIAC_SRCS
     menu/persistence.cpp
     menu/safe_input.cpp
     menu/staged_inspection.cpp
-    zodiac/diagnostic.cpp
+    include/zodiac/diagnostic.cpp
 
     # Image UI (Dear ImGui).
     # root imgui.cpp is a unity TU that pulls in src/imgui.cpp + stb_image +
