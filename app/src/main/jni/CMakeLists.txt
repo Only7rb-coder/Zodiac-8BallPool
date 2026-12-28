@@ -76,6 +76,7 @@ include_directories(
     ${EXTERNAL_DIR}/libzip
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/game
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/synthetic
     ${CMAKE_CURRENT_SOURCE_DIR}/game/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/mod
     ${MOD_DIR}
@@ -95,6 +96,7 @@ set(ZODIAC_SRCS
     menu/safe_input.cpp
     menu/staged_inspection.cpp
     include/zodiac/diagnostic.cpp
+    zodiac/synthetic_test.cpp
 
     # Image UI (Dear ImGui).
     # root imgui.cpp is a complete unity TU: it includes src/imgui.cpp,

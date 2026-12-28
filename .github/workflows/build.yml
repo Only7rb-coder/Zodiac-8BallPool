@@ -95,12 +95,15 @@ jobs:
           - build_type: Diagnostic
             cmake_build_type: Release
             diagnostic_logging: ON
+            inspection_base: ON
           - build_type: Debug
             cmake_build_type: Debug
             diagnostic_logging: OFF
+            inspection_base: OFF
           - build_type: Release
             cmake_build_type: Release
             diagnostic_logging: OFF
+            inspection_base: OFF
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -159,7 +162,7 @@ jobs:
             -DAPP_VERSION="${{ steps.version.outputs.version }}" \
             -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
             -DZODIAC_DIAGNOSTIC_LOGGING=${{ matrix.diagnostic_logging }} \
-            -DZODIAC_ENABLE_INSPECTION_BASE=OFF \
+            -DZODIAC_ENABLE_INSPECTION_BASE=${{ matrix.inspection_base }} \
             -DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=OFF \
             -DZODIAC_ENABLE_INSPECTION_TABLE=OFF \
             -DZODIAC_ENABLE_INSPECTION_BALLS=OFF \

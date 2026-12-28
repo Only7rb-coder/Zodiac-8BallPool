@@ -21,6 +21,7 @@
 #include "include/pointers.h"
 #include "zodiac/diagnostic.h"
 #include "zodiac/safety.h"
+#include "zodiac/synthetic_test.h"
 
 #include "mod/remote_panel.h"
 #include "mod/keylogin.h"
@@ -499,6 +500,11 @@ public:
         }
         g_diag.SetRuntime(g_diag_zygisk, zodiac::DiagnosticState::kActive, true,
                           "module onLoad completed", {});
+
+        // Register synthetic billiards test fixture components. These use
+        // synthetic data only — never the protected game's memory — and report
+        // TEST_PASSED once their test suites pass.
+        zodiac::RegisterSyntheticTestComponents();
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
@@ -542,6 +548,9 @@ public:
         LOGI("ZodiacModule: exact target process detected");
         g_diag.SetRuntime(g_diag_remote, zodiac::DiagnosticState::kDisabled, true,
                           "remote panel runs in companion process only", {});
+        // Initialize and run synthetic billiards test fixtures; they report
+        // TEST_PASSED / FAILED but never touch game memory.
+        zodiac::InitializeSyntheticTestFixtures();
         if (!pthread(RuntimeWorker)) {
             g_worker_started.store(false);
             g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,

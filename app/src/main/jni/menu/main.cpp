@@ -244,6 +244,7 @@ static ImVec4 StateColor(zodiac::DiagnosticState state) {
         case zodiac::DiagnosticState::kInitializing: return ImVec4(0.30f, 0.70f, 1.0f, 1.0f);
         case zodiac::DiagnosticState::kDegraded:     return ImVec4(1.0f, 0.60f, 0.25f, 1.0f);
         case zodiac::DiagnosticState::kFailed:       return ImVec4(1.0f, 0.25f, 0.25f, 1.0f);
+        case zodiac::DiagnosticState::kTestPassed:   return ImVec4(0.20f, 0.90f, 0.45f, 1.0f);
     }
     return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
 }

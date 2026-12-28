@@ -8,6 +8,10 @@
 //   runtime health.
 //
 // States: NOT_COMPILED, NOT_INITIALIZED, WAITING, INITIALIZING, ACTIVE,
+//         DEGRADED, FAILED, DISABLED, TEST_PASSED
+//
+// TEST_PASSED means the component's synthetic test suite executed and passed.
+// It is distinct from ACTIVE (currently operational in a live process).
 //
 // All mutation and snapshot operations are guarded by an internal mutex so the
 // render thread (floating interface) and worker threads can coexist safely.
@@ -33,6 +37,7 @@ enum class DiagnosticState : uint8_t {
     kDegraded,             // Operating with reduced functionality
     kFailed,               // Initialization or runtime operation failed
     kDisabled,             // Intentionally disabled (compile-time or runtime)
+    kTestPassed,           // Synthetic test suite compiled, initialized, and passed
 };
 
 const char* DiagnosticStateName(DiagnosticState state);

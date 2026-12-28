@@ -18,6 +18,7 @@ const char* DiagnosticStateName(DiagnosticState state) {
         case DiagnosticState::kDegraded:     return "DEGRADED";
         case DiagnosticState::kFailed:       return "FAILED";
         case DiagnosticState::kDisabled:     return "DISABLED";
+        case DiagnosticState::kTestPassed:   return "TEST_PASSED";
     }
     return "UNKNOWN";
 }
