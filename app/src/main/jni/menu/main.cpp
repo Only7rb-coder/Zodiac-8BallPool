@@ -10,6 +10,7 @@
 #endif
 
 #include "zodiac/diagnostic.h"
+#include "menu/persistence.h"
 
 #include <android/log.h>
 #include <EGL/egl.h>
