@@ -76,8 +76,8 @@ include_directories(
     ${EXTERNAL_DIR}/libzip
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/game
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/synthetic
     ${CMAKE_CURRENT_SOURCE_DIR}/game/inc
+    ${CMAKE_SOURCE_DIR}/tests/synthetic
     ${CMAKE_CURRENT_SOURCE_DIR}/mod
     ${MOD_DIR}
     ${ANDROID_NDK}/sources/android
