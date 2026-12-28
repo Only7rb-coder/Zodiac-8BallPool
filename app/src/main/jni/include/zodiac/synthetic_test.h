@@ -48,4 +48,8 @@ enum class SyntheticTestComponentId : std::size_t {
 // Get the diagnostic component index for a synthetic test fixture.
 std::size_t SyntheticTestComponentIndex(SyntheticTestComponentId id);
 
+// Initialize + run all synthetic test fixtures and report TEST_PASSED / FAILED.
+// Called once after the module is loaded into the target process.
+void InitializeSyntheticTestFixtures();
+
 } // namespace zodiac
