@@ -1,0 +1,159 @@
+name: Zodiac 8 Ball Pool — Magisk Zygisk Build
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version override (e.g. 2.0.1)'
+        required: false
+        default: ''
+      version_code:
+        description: 'Version code override (e.g. 201)'
+        required: false
+        default: ''
+
+env:
+  NDK_VERSION: '27.0.12077973'
+  CMAKE_VERSION: '3.22.1'
+  AGP_VERSION: '8.5.2'
+  COMPILE_SDK: '35'
+  GRADLE_VERSION: '8.7'
+  JAVA_VERSION: '17'
+
+jobs:
+  build-and-package:
+    name: Build + Package Magisk Module
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;35.0.0 platform-tools'
+
+      - name: Install NDK & CMake
+        run: |
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${NDK_VERSION}" >/dev/null 2>&1
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;${CMAKE_VERSION}" >/dev/null 2>&1
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew app/gradlew
+
+      - name: Get version info
+        id: version
+        run: |
+          VER="${{ github.event.inputs.version }}"
+          if [ -z "$VER" ]; then VER="2.0.1-56.36.3"; fi
+          VER_CODE="${{ github.event.inputs.version_code }}"
+          if [ -z "$VER_CODE" ]; then VER_CODE="201"; fi
+          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "version_code=$VER_CODE" >> $GITHUB_OUTPUT
+          echo "short_sha=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Build APK (debug + release) + Native (all ABIs)
+        id: build
+        run: |
+          ./gradlew clean assembleDebug assembleRelease \
+            -PAPP_VERSION="${{ steps.version.outputs.version }}" \
+            -PAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
+            --stacktrace --console=plain 2>&1 | tee build_output.txt
+          exit ${PIPESTATUS[0]}
+
+      - name: Package Magisk module zip
+        id: package
+        run: |
+          chmod +x scripts/package_module.sh
+          ./scripts/package_module.sh \
+            "$PWD/app/build/intermediates/cmake" \
+            "$PWD/release"
+          ZIP=$(ls release/zodiac8bp-*.zip | head -1)
+          echo "zip_path=$ZIP" >> $GITHUB_OUTPUT
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Debug-APK-${{ steps.version.outputs.short_sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Release-APK-${{ steps.version.outputs.short_sha }}
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+      - name: Upload Magisk module artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Magisk-Module-${{ steps.version.outputs.short_sha }}
+          path: release/zodiac8bp-*.zip
+          retention-days: 30
+
+      - name: Job Summary
+        if: success()
+        run: |
+          echo "## 📦 Zodiac 8 Ball Pool Build — ${{ steps.version.outputs.short_sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Artifact | Path |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Debug APK | app/build/outputs/apk/debug/ |" >> $GITHUB_STEP_SUMMARY
+          echo "| Release APK | app/build/outputs/apk/release/ |" >> $GITHUB_STEP_SUMMARY
+          echo "| Magisk Module | ${{ steps.package.outputs.zip_path }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** ${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Version Code:** ${{ steps.version.outputs.version_code }}" >> $GITHUB_STEP_SUMMARY
+
+  failure-report:
+    name: Failure Report
+    needs: build-and-package
+    runs-on: ubuntu-latest
+    if: failure()
+    steps:
+      - name: Generate failure report
+        env:
+          SHORT_SHA: ${{ needs.build-and-package.outputs.short_sha }}
+        run: |
+          python3 << 'PYEOF'
+          from datetime import datetime
+          import os
+          now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+          short_sha = os.environ.get("SHORT_SHA", "unknown")
+          report = [
+            "=" * 70,
+            "  ZODIAC 8 BALL POOL — BUILD FAILURE REPORT",
+            f"  Date: {now}",
+            f"  SHA: {short_sha}",
+            "=" * 70,
+            "",
+            "Check the build logs above for details.",
+          ]
+          with open("BUILD_FAILURE_REPORT.txt", "w") as f:
+              f.write("\n".join(report))
+          PYEOF
+
+      - name: Upload failure report
+        uses: actions/upload-artifact@v4
+        with:
+          name: FAILURE-REPORT-${{ needs.build-and-package.outputs.short_sha }}
+          path: BUILD_FAILURE_REPORT.txt
+          retention-days: 30

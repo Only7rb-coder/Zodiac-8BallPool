@@ -1,0 +1,27 @@
+// Top-level build file for Zodiac 8 Ball Pool (Magisk Zygisk module + APK)
+
+buildscript {
+    repositories {
+        google()
+        // Prefer Google's mirror to avoid HTTP 429 responses on shared CI runners.
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.5.2'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

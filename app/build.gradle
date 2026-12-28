@@ -1,0 +1,96 @@
+apply plugin: 'com.android.application'
+
+// module.prop is authoritative. The legacy Actions workflow passes older
+// APP_VERSION values, which otherwise mislabel both APK metadata and native
+// version constants even though the packaged module is newer.
+def moduleProperties = new java.util.Properties()
+rootProject.file('module.prop').withInputStream { moduleProperties.load(it) }
+def appVersionName = moduleProperties.getProperty('version')
+def appVersionCode = moduleProperties.getProperty('versionCode')
+if (!appVersionName || !appVersionCode?.isInteger()) {
+    throw new GradleException('module.prop must contain valid version and versionCode values')
+}
+def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
+def diagnosticLogging = project.findProperty('ZODIAC_DIAGNOSTIC_LOGGING') ?: 'OFF'
+// Independent Stage B compile gates. Every gate defaults OFF; the testing
+// command opts into only the checked base probe. Runtime switches also start OFF.
+def inspectionBase = project.findProperty('ZODIAC_ENABLE_INSPECTION_BASE') ?: 'OFF'
+def inspectionGameManager = project.findProperty('ZODIAC_ENABLE_INSPECTION_GAME_MANAGER') ?: 'OFF'
+def inspectionTable = project.findProperty('ZODIAC_ENABLE_INSPECTION_TABLE') ?: 'OFF'
+def inspectionBalls = project.findProperty('ZODIAC_ENABLE_INSPECTION_BALLS') ?: 'OFF'
+def inspectionVisualCue = project.findProperty('ZODIAC_ENABLE_INSPECTION_VISUAL_CUE') ?: 'OFF'
+
+android {
+    namespace 'com.zodiac.eightballpool.mod'
+    compileSdk 35
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    defaultConfig {
+        applicationId "com.zodiac.eightballpool.mod"
+        minSdkVersion 21
+        targetSdkVersion 35
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName
+        multiDexEnabled true
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DAPP_VERSION=${appVersionName}",
+                          "-DREMOTE_APP_ID=${remoteAppId}",
+                          "-DZODIAC_DIAGNOSTIC_LOGGING=${diagnosticLogging}",
+                          "-DZODIAC_ENABLE_INSPECTION_BASE=${inspectionBase}",
+                          "-DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=${inspectionGameManager}",
+                          "-DZODIAC_ENABLE_INSPECTION_TABLE=${inspectionTable}",
+                          "-DZODIAC_ENABLE_INSPECTION_BALLS=${inspectionBalls}",
+                          "-DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=${inspectionVisualCue}"
+                targets "zodiac"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            minifyEnabled false
+            shrinkResources false
+            debuggable true
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/jni/CMakeLists.txt')
+        }
+    }
+
+    ndkVersion '27.0.12077973'
+
+    packagingOptions {
+        exclude 'META-INF/AL2.0'
+        exclude 'META-INF/LGPL2.1'
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    def libsuVersion = '5.1.0'
+    implementation 'androidx.multidex:multidex:2.0.1'
+    implementation "com.github.topjohnwu.libsu:core:${libsuVersion}"
+    implementation "com.github.topjohnwu.libsu:service:${libsuVersion}"
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+}

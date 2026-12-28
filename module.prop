@@ -1,0 +1,6 @@
+id=zodiac8bp
+name=Zodiac 8 Ball Pool
+version=2.0.3-56.36.3
+versionCode=203
+author=WATANEngine
+description=Exact-package Zygisk injection for com.miniclip.eightballpool with ARM64 and ARMv7 libraries. Requires Magisk Zygisk or KernelSU with ZygiskNext. Safe mode disables legacy offsets, game-object reads, input hooks, prediction, and automation until a version-specific profile is validated. Compile/package checks do not replace device testing.
