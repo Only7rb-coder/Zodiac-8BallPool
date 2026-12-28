@@ -34,9 +34,17 @@ if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif ()
 
-# Version / app-id defines passed from Gradle
+# Version / app-id defines passed from Gradle.
+# module.prop is the single source of truth; Gradle reads it and forwards both
+# the version name and version code to CMake so native code, module.prop and
+# packaged artifacts can never drift apart.
 if (DEFINED APP_VERSION)
     add_definitions(-DQP_LOCAL_APP_VERSION="${APP_VERSION}")
+    add_definitions(-DZODIAC_MODULE_VERSION="${APP_VERSION}")
+endif ()
+if (DEFINED APP_VERSION_CODE)
+    add_definitions(-DQP_LOCAL_APP_VERSION_CODE=${APP_VERSION_CODE})
+    add_definitions(-DZODIAC_MODULE_VERSION_CODE=${APP_VERSION_CODE})
 endif ()
 if (DEFINED REMOTE_APP_ID)
     add_definitions(-DQP_REMOTE_APP_ID="${REMOTE_APP_ID}")
@@ -83,12 +91,22 @@ set(ZODIAC_SRCS
     main.cpp
     mod/remote_panel.cpp
     menu/icons.cpp
+    menu/persistence.cpp
     menu/safe_input.cpp
     menu/staged_inspection.cpp
+    zodiac/diagnostic.cpp
 
-    # Image UI (Dear ImGui)
-    # Unity translation unit: includes ImGui core, backends, and custom theme.
+    # Image UI (Dear ImGui).
+    # root imgui.cpp is a unity TU that pulls in src/imgui.cpp + stb_image +
+    # custom_theme.cpp (compiled exactly once there). The draw, widgets and
+    # tables back-ends plus the Android/OpenGL3 integration are separate
+    # translation units and must be compiled explicitly.
     ${EXTERNAL_DIR}/imgui/imgui.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp

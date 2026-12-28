@@ -43,6 +43,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments "-DAPP_VERSION=${appVersionName}",
+                          "-DAPP_VERSION_CODE=${appVersionCode}",
                           "-DREMOTE_APP_ID=${remoteAppId}",
                           "-DZODIAC_DIAGNOSTIC_LOGGING=${diagnosticLogging}",
                           "-DZODIAC_ENABLE_INSPECTION_BASE=${inspectionBase}",

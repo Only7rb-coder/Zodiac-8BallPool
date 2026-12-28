@@ -19,6 +19,7 @@
 #include "include/java.h"
 #include "include/input.h"
 #include "include/pointers.h"
+#include "zodiac/diagnostic.h"
 #include "zodiac/safety.h"
 
 #include "mod/remote_panel.h"
@@ -60,6 +61,18 @@ std::atomic<uintptr_t> g_gameManagerInstance{0};
 std::atomic<bool> g_renderHookReady{false};
 bool logged_in = false;
 std::atomic<long long> g_ExpiryTime{0};
+
+// Centralized diagnostics (thread-safe). Component indices are captured once
+// during onLoad and used throughout the module lifecycle.
+static zodiac::DiagnosticRegistry& g_diag = zodiac::DiagnosticRegistry::Instance();
+static std::size_t g_diag_zygisk = 0;
+static std::size_t g_diag_render = 0;
+static std::size_t g_diag_menu = 0;
+static std::size_t g_diag_inspection = 0;
+static std::size_t g_diag_remote = 0;
+static std::size_t g_diag_logging = 0;
+static std::size_t g_diag_memory = 0;
+static std::atomic<bool> g_diag_registered{false};
 
 #if defined(__arm__)
 extern "C" int32_t zodiac_armv7_atomic_add_fetch_4(
@@ -157,12 +170,6 @@ static bool IsDeletedMappingPath(const std::string& path) {
     const size_t suffixLength = sizeof(suffix) - 1;
     return path.size() >= suffixLength &&
            path.compare(path.size() - suffixLength, suffixLength, suffix) == 0;
-}
-
-static bool CheckedAddressAdd(uintptr_t base, uint64_t offset, uintptr_t* result) {
-    if (!result || offset > UINTPTR_MAX || base > UINTPTR_MAX - offset) return false;
-    *result = base + static_cast<uintptr_t>(offset);
-    return true;
 }
 
 static bool ValidateRuntimeElf(const RuntimeElfInfo& candidate) {
@@ -367,8 +374,12 @@ static void InstallHooks(const RuntimeElfInfo& runtimeElf) {
     g_renderHookReady.store(false);
     if (!RegisterEglHook(runtimeElf)) {
         xhook_clear();
+        g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,
+                          {}, "xhook_register eglSwapBuffers failed");
+        ZODIAC_DIAG("InstallHooks: eglSwapBuffers registration failed");
         return;
     }
+    g_diag.RecordSuccess(g_diag_render, "eglSwapBuffers xhook registered");
 
 #if ZODIAC_ENABLE_LEGACY_GAME_CODE
     if (!__INPUT__()) LOGW("InstallHooks: legacy input hook registration failed");
@@ -377,6 +388,8 @@ static void InstallHooks(const RuntimeElfInfo& runtimeElf) {
     const int refreshResult = xhook_refresh(0);
     if (refreshResult != 0) {
         _Draw = nullptr;
+        g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,
+                          {}, "xhook_refresh failed");
         LOGW("InstallHooks: shared xhook refresh failed: %d", refreshResult);
         ZODIAC_DIAG("InstallHooks: shared xhook refresh failed: %d", refreshResult);
         return;
@@ -389,12 +402,16 @@ static void InstallHooks(const RuntimeElfInfo& runtimeElf) {
     if (!_Draw || _Draw == &Draw ||
         !is_mapped_range(originalAddress, sizeof(uint32_t), PROT_READ | PROT_EXEC)) {
         _Draw = nullptr;
+        g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,
+                          {}, "no valid eglSwapBuffers PLT original preserved");
         LOGW("InstallHooks: no valid eglSwapBuffers PLT original was preserved");
         ZODIAC_DIAG("InstallHooks: no compatible eglSwapBuffers relocation found");
         return;
     }
 
     g_renderHookReady.store(true);
+    g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kActive, true,
+                      "EGL PLT hook active; original preserved", {});
     LOGI("InstallHooks: runtime game ELF eglSwapBuffers PLT hook ready");
     ZODIAC_DIAG("InstallHooks: runtime game ELF eglSwapBuffers PLT hook ready");
 
@@ -414,6 +431,8 @@ static void InstallHooks(const RuntimeElfInfo& runtimeElf) {
 
 static void RuntimeWorker() {
     ZODIAC_DIAG("RuntimeWorker: started");
+    g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kWaiting, false,
+                      {}, "waiting for validated runtime game ELF");
     for (int attempt = 0; attempt < 120; ++attempt) {
         RuntimeElfInfo runtimeElf;
         if (FindRuntimeGameElf(&runtimeElf)) {
@@ -431,6 +450,7 @@ static void RuntimeWorker() {
                 reinterpret_cast<void*>(runtimeElf.base),
                 static_cast<unsigned long long>(runtimeElf.mappingSize),
                 runtimeElf.pathname.c_str());
+            g_diag.RecordSuccess(g_diag_render, "validated runtime game ELF discovered");
             InstallHooks(runtimeElf);
             return;
         }
@@ -439,6 +459,8 @@ static void RuntimeWorker() {
         }
         sleep(1);
     }
+    g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,
+                      {}, "timed out waiting for validated runtime game ELF");
     LOGW("RuntimeWorker: timed out waiting for a validated runtime game ELF");
     ZODIAC_DIAG("RuntimeWorker: timed out waiting for a validated runtime game ELF");
 }
@@ -450,6 +472,33 @@ public:
         env_ = env;
         if (env_ && env_->GetJavaVM(&g_VM) == JNI_OK) VM = g_VM;
         ZODIAC_DIAG("onLoad: api=%d env=%d", api_ != nullptr, env_ != nullptr);
+
+        // Register every component exactly once. Compile-time gates decide
+        // whether staged inspection is compiled in; everything else that
+        // compiled into this translation unit is ACTIVE at compile time.
+        if (!g_diag_registered.exchange(true)) {
+            g_diag_zygisk = g_diag.RegisterComponent(
+                "zygisk_module", zodiac::DiagnosticState::kActive, ZODIAC_MODULE_VERSION);
+            g_diag_render = g_diag.RegisterComponent(
+                "render_hook", zodiac::DiagnosticState::kNotInitialized);
+            g_diag_menu = g_diag.RegisterComponent(
+                "menu_input", zodiac::DiagnosticState::kNotInitialized);
+#if ZODIAC_ENABLE_INSPECTION_BASE
+            g_diag_inspection = g_diag.RegisterComponent(
+                "staged_inspection", zodiac::DiagnosticState::kActive);
+#else
+            g_diag_inspection = g_diag.RegisterComponent(
+                "staged_inspection", zodiac::DiagnosticState::kNotCompiled);
+#endif
+            g_diag_remote = g_diag.RegisterComponent(
+                "remote_panel", zodiac::DiagnosticState::kNotInitialized);
+            g_diag_logging = g_diag.RegisterComponent(
+                "native_logging", zodiac::DiagnosticState::kActive);
+            g_diag_memory = g_diag.RegisterComponent(
+                "memory_safety", zodiac::DiagnosticState::kActive);
+        }
+        g_diag.SetRuntime(g_diag_zygisk, zodiac::DiagnosticState::kActive, true,
+                          "module onLoad completed", {});
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs* args) override {
@@ -472,6 +521,13 @@ public:
             "preAppSpecialize: target=%d env=%d args=%d nice_name=%d cmdline_target=%d",
             isTarget, env_ != nullptr, args != nullptr,
             args && args->nice_name, IsTargetPackage());
+        const auto targetState = isTarget
+            ? zodiac::DiagnosticState::kActive
+            : zodiac::DiagnosticState::kDisabled;
+        g_diag.SetRuntime(g_diag_zygisk, targetState, isTarget,
+                          isTarget ? "target process confirmed" : "non-target process", {});
+        g_diag.SetRuntime(g_diag_render, targetState, isTarget,
+                          isTarget ? "awaiting render worker" : "not a target process", {});
         if (!isTarget && api_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
 
@@ -484,7 +540,14 @@ public:
 
         PACKAGE_NAME = TARGET_PACKAGE;
         LOGI("ZodiacModule: exact target process detected");
-        if (!pthread(RuntimeWorker)) g_worker_started.store(false);
+        g_diag.SetRuntime(g_diag_remote, zodiac::DiagnosticState::kDisabled, true,
+                          "remote panel runs in companion process only", {});
+        if (!pthread(RuntimeWorker)) {
+            g_worker_started.store(false);
+            g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kFailed, false,
+                              {}, "failed to start runtime worker thread");
+            LOGW("ZodiacModule: failed to start runtime worker");
+        }
     }
 
     void preServerSpecialize(zygisk::ServerSpecializeArgs* args) override {

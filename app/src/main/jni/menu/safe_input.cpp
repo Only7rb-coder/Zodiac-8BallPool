@@ -1,5 +1,7 @@
 #include "menu/safe_input.h"
 #include "menu/menu_overlay_dex.h"
+#include "menu/persistence.h"
+#include "zodiac/globals.h"
 
 #include <jni.h>
 #include <android/log.h>
@@ -314,6 +316,7 @@ void ProcessButtonEvent(const SafeTouchEvent& event, SafeMenuState& state,
         state.draggingButton = false;
         state.buttonMoved = false;
         g_activeTouchSource = 0;
+        if (!PACKAGE_NAME.empty()) menu::SaveMenuState(state, PACKAGE_NAME);
     }
 }
 
@@ -351,6 +354,7 @@ void ProcessPanelEvent(const SafeTouchEvent& event, SafeMenuState& state,
         io.MouseDown[0] = false;
         state.draggingPanel = false;
         g_activeTouchSource = 0;
+        if (!PACKAGE_NAME.empty()) menu::SaveMenuState(state, PACKAGE_NAME);
     }
 }
 
@@ -399,6 +403,18 @@ void SafeMenuProcessInput(SafeMenuState& state, ImGuiIO& io,
         state.layoutScreenWidth != screenWidth || state.layoutScreenHeight != screenHeight) {
         SafeMenuResetLayout(state, screenWidth, screenHeight);
     }
+
+    // Load the persisted layout exactly once, after the first reset so that
+    // saved values take precedence over defaults but are still clamped to the
+    // current screen size below.
+    static bool g_persistence_loaded = false;
+    if (!g_persistence_loaded && !PACKAGE_NAME.empty()) {
+        g_persistence_loaded = true;
+        if (menu::LoadMenuState(state, PACKAGE_NAME)) {
+            SAFE_MENU_DIAG("Persisted menu layout loaded");
+        }
+    }
+
     ClampLayout(state, screenWidth, screenHeight);
 
     std::deque<SafeTouchEvent> pending;

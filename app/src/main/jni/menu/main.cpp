@@ -9,6 +9,8 @@
 #include "zodiac/safety.h"
 #endif
 
+#include "zodiac/diagnostic.h"
+
 #include <android/log.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -19,6 +21,7 @@ static bool g_createdImguiContext = false;
 static EGLContext g_imguiEglContext = EGL_NO_CONTEXT;
 static std::mutex g_renderMutex;
 static SafeMenuState g_safeMenu;
+static bool g_showDiagnostics = false;
 
 static bool UpdateSurfaceSize(EGLDisplay display, EGLSurface surface) {
     EGLint width = 0;
@@ -105,8 +108,18 @@ void SetupImgui() {
     g_imguiEglContext = eglGetCurrentContext();
     g_imguiReady = true;
     bImguiSetup = true;
-#if !ZODIAC_ENABLE_LEGACY_GAME_CODE
+#if ZODIAC_ENABLE_LEGACY_GAME_CODE
+    g_diag.SetInitialization(g_diag_menu, zodiac::DiagnosticState::kDisabled, std::chrono::steady_clock::duration{});
+    g_diag.SetRuntime(g_diag_menu, zodiac::DiagnosticState::kDisabled, true,
+                      "legacy profile: safe menu disabled", {});
+#else
     SafeMenuInputInitialize();
+    const bool menuReady = SafeMenuInputIsReady();
+    g_diag.SetInitialization(g_diag_menu, zodiac::DiagnosticState::kActive, std::chrono::steady_clock::duration{});
+    g_diag.SetRuntime(g_diag_menu,
+        menuReady ? zodiac::DiagnosticState::kActive : zodiac::DiagnosticState::kWaiting,
+        menuReady, "ImGui + touch overlay initialized",
+        menuReady ? "" : "touch overlay not yet attached");
 #endif
     LOGI("SetupImgui: ImGui initialized for one EGL context");
 }
@@ -220,6 +233,76 @@ static void DrawInspectionControls() {
 }
 #endif
 
+static ImVec4 StateColor(zodiac::DiagnosticState state) {
+    switch (state) {
+        case zodiac::DiagnosticState::kActive:       return ImVec4(0.15f, 1.0f, 0.60f, 1.0f);
+        case zodiac::DiagnosticState::kDisabled:     return ImVec4(0.55f, 0.55f, 0.60f, 1.0f);
+        case zodiac::DiagnosticState::kNotCompiled:  return ImVec4(0.90f, 0.55f, 0.15f, 1.0f);
+        case zodiac::DiagnosticState::kNotInitialized:
+        case zodiac::DiagnosticState::kWaiting:      return ImVec4(1.0f, 0.85f, 0.20f, 1.0f);
+        case zodiac::DiagnosticState::kInitializing: return ImVec4(0.30f, 0.70f, 1.0f, 1.0f);
+        case zodiac::DiagnosticState::kDegraded:     return ImVec4(1.0f, 0.60f, 0.25f, 1.0f);
+        case zodiac::DiagnosticState::kFailed:       return ImVec4(1.0f, 0.25f, 0.25f, 1.0f);
+    }
+    return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void DrawDiagnostics() {
+    const auto components = g_diag.SnapshotAll();
+    ImGui::TextColored(ImVec4(0.15f, 0.80f, 1.0f, 1.0f), "COMPONENT DIAGNOSTICS");
+    ImGui::TextDisabled("States are reported by the live module, not inferred from file presence.");
+    ImGui::Separator();
+
+    if (ImGui::BeginTable("##ZodiacDiagnostics", 5,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                          ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("Component", ImGuiTableColumnFlags_WidthFixed, 150.0f * g_safeMenu.uiScale);
+        ImGui::TableSetupColumn("Compiled", ImGuiTableColumnFlags_WidthFixed, 95.0f * g_safeMenu.uiScale);
+        ImGui::TableSetupColumn("Initialized", ImGuiTableColumnFlags_WidthFixed, 105.0f * g_safeMenu.uiScale);
+        ImGui::TableSetupColumn("Runtime", ImGuiTableColumnFlags_WidthFixed, 105.0f * g_safeMenu.uiScale);
+        ImGui::TableSetupColumn("Last result", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableHeadersRow();
+
+        for (const auto& comp : components) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextDisabled("%s", comp.name.c_str());
+            if (!comp.version.empty()) ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", comp.version.empty() ? "-" : comp.version.c_str());
+
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextColored(StateColor(comp.compilation), "%s",
+                               zodiac::DiagnosticStateName(comp.compilation));
+
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextColored(StateColor(comp.initialization), "%s",
+                               zodiac::DiagnosticStateName(comp.initialization));
+
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextColored(StateColor(comp.runtime), "%s %s",
+                               zodiac::DiagnosticStateName(comp.runtime),
+                               comp.runtime_healthy ? "OK" : "UNHEALTHY");
+
+            ImGui::TableSetColumnIndex(4);
+            if (!comp.last_error.empty()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "ERR: %s",
+                                   comp.last_error.c_str());
+            } else if (!comp.last_successful_operation.empty()) {
+                ImGui::TextColored(ImVec4(0.15f, 1.0f, 0.60f, 1.0f), "%s",
+                                   comp.last_successful_operation.c_str());
+            } else {
+                ImGui::TextDisabled("-");
+            }
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Overall: %s",
+                        g_diag.OverallHealth() ? "HEALTHY" : "UNHEALTHY");
+    ImGui::Spacing();
+}
+
 void DrawMenu(ImGuiIO& io) {
     (void)io;
     ImDrawList* draw = ImGui::GetForegroundDrawList();
@@ -295,12 +378,14 @@ void DrawMenu(ImGuiIO& io) {
             ImGui::Spacing();
 
             ImGui::Checkbox("Show safe-status overlay", &g_safeMenu.showStatus);
+            ImGui::Checkbox("Show component diagnostics", &g_showDiagnostics);
             ImGui::SliderFloat("Menu opacity", &g_safeMenu.opacity,
                                0.70f, 1.0f, "%.2f");
             if (ImGui::Button("Reset menu and button positions",
                               ImVec2(300.0f * g_safeMenu.uiScale,
                                      44.0f * g_safeMenu.uiScale))) {
                 SafeMenuResetLayout(g_safeMenu, Width, Height);
+                if (!PACKAGE_NAME.empty()) menu::SaveMenuState(g_safeMenu, PACKAGE_NAME);
             }
             ImGui::Spacing();
             ImGui::Separator();
@@ -310,6 +395,11 @@ void DrawMenu(ImGuiIO& io) {
             ImGui::TextDisabled("Stage C prediction/aim: DISABLED - no validated object state.");
             ImGui::TextDisabled("Stage D AutoPlay/HumanScan/writes/hooks: DISABLED.");
             ImGui::TextDisabled("Object gates never fall back to dormant legacy offsets.");
+            ImGui::Spacing();
+            if (g_showDiagnostics) {
+                ImGui::Separator();
+                DrawDiagnostics();
+            }
             ImGui::Spacing();
             if (ImGui::Button("Close menu",
                               ImVec2(170.0f * g_safeMenu.uiScale,

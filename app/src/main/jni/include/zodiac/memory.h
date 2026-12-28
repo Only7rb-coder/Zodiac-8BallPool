@@ -4,7 +4,9 @@
 // game offset is semantically correct; the legacy profile remains off by
 // default in zodiac/globals.h.
 
+#include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -88,6 +90,35 @@ inline bool set_protect(ptr addr, size_t len, int prot) {
     if (page_end <= page_start) return false;
     return mprotect(reinterpret_cast<void*>(page_start),
                     static_cast<size_t>(page_end - page_start), prot) == 0;
+}
+
+// Overflow-safe address arithmetic. Returns false if base + offset would
+// overflow uintptr_t. Never wraps silently.
+inline bool CheckedAddressAdd(ptr base, uint64_t offset, ptr* result) {
+    if (!result || offset > UINTPTR_MAX || base > UINTPTR_MAX - offset) return false;
+    *result = base + static_cast<ptr>(offset);
+    return true;
+}
+
+// Returns true when address is suitably aligned for type T.
+template <typename T>
+inline bool IsAligned(ptr address) {
+    return address != 0 && (address % alignof(T)) == 0;
+}
+
+// Reads at most max_length bytes from a mapped range, failing closed when the
+// requested length would overrun the readable mapping. length_out receives the
+// number of bytes actually validated as readable (may be less than requested).
+inline bool ReadBounded(ptr address, size_t requested, void* destination,
+                        size_t max_length, size_t* length_out = nullptr) {
+    if (!destination || requested == 0 || requested > max_length || !address ||
+        address > UINTPTR_MAX - (requested - 1)) {
+        return false;
+    }
+    const size_t length = std::min(requested, max_length);
+    if (!read_checked_memory(address, destination, length)) return false;
+    if (length_out) *length_out = length;
+    return true;
 }
 
 inline bool edit_memory(ptr addr, size_t len, const void* data) {

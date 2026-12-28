@@ -2,34 +2,105 @@ name: Zodiac 8 Ball Pool — Magisk Zygisk Build
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "develop/**" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "develop/**" ]
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version override (e.g. 2.0.1)'
+      build_type:
+        description: 'Build type filter (Debug, Release, Diagnostic, all)'
         required: false
-        default: ''
-      version_code:
-        description: 'Version code override (e.g. 201)'
+        default: 'all'
+      abi:
+        description: 'ABI filter (arm64-v8a, armeabi-v7a, all)'
         required: false
-        default: ''
+        default: 'all'
 
 env:
   NDK_VERSION: '27.0.12077973'
   CMAKE_VERSION: '3.22.1'
   AGP_VERSION: '8.5.2'
   COMPILE_SDK: '35'
+  BUILD_TOOLS: '35.0.0'
   GRADLE_VERSION: '8.7'
   JAVA_VERSION: '17'
+  # Supported ABIs (must match module design: arm64-v8a + armeabi-v7a).
+  SUPPORTED_ABIS: 'arm64-v8a,armeabi-v7a'
 
 jobs:
-  build-and-package:
-    name: Build + Package Magisk Module
+  # --------------------------------------------------------------------------
+  # Host unit tests (pure C++, no Android NDK required). Runs on every event.
+  # A failed test fails the workflow.
+  # --------------------------------------------------------------------------
+  unit-tests:
+    name: Native Unit Tests (host)
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      version_code: ${{ steps.version.outputs.version_code }}
-      short_sha: ${{ steps.version.outputs.short_sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install host compiler
+        run: sudo apt-get update -y && sudo apt-get install -y clang
+
+      - name: Compile native unit tests
+        run: |
+          clang++ -std=c++20 -Wall -Wextra -Werror \
+            -I app/src/main/jni/include \
+            -I app/src/main/jni/include/external \
+            -o ${{ runner.temp }}/zodiac_tests \
+            tests/native/test_main.cpp \
+            tests/native/test_memory.cpp \
+            tests/native/test_diagnostic.cpp \
+            tests/native/test_vectors.cpp \
+            app/src/main/jni/include/zodiac/diagnostic.cpp
+
+      - name: Run native unit tests
+        id: tests
+        run: |
+          ${{ runner.temp }}/zodiac_tests | tee ${{ runner.temp }}/test-results.txt
+          if ! ${{ runner.temp }}/zodiac_tests >/dev/null 2>&1; then
+            echo "result=failed" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          echo "result=passed" >> $GITHUB_OUTPUT
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/test-results.txt
+          retention-days: 30
+
+      - name: Job Summary
+        run: |
+          echo "## 🧪 Native Unit Tests" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          cat ${{ runner.temp }}/test-results.txt | sed 's/^/  /' >> $GITHUB_STEP_SUMMARY
+
+  # --------------------------------------------------------------------------
+  # Native library build matrix: every supported ABI x build type.
+  # Build types: Debug, Release, Diagnostic (Release + diagnostic logging).
+  # --------------------------------------------------------------------------
+  native-build:
+    name: Build ${{ matrix.abi }} · ${{ matrix.build_type }}
+    needs: []
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [ arm64-v8a, armeabi-v7a ]
+        build_type: [ Debug, Release, Diagnostic ]
+        include:
+          - build_type: Diagnostic
+            cmake_build_type: Release
+            diagnostic_logging: ON
+          - build_type: Debug
+            cmake_build_type: Debug
+            diagnostic_logging: OFF
+          - build_type: Release
+            cmake_build_type: Release
+            diagnostic_logging: OFF
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -45,115 +116,440 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;35.0.0 platform-tools'
+          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools cmdline-tools'
 
       - name: Install NDK & CMake
         run: |
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${NDK_VERSION}" >/dev/null 2>&1
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;${CMAKE_VERSION}" >/dev/null 2>&1
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${{ env.NDK_VERSION }}" >/dev/null 2>&1
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;${{ env.CMAKE_VERSION }}" >/dev/null 2>&1
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew app/gradlew
-
-      - name: Get version info
+      - name: Read canonical version from module.prop
         id: version
         run: |
-          VER="${{ github.event.inputs.version }}"
-          if [ -z "$VER" ]; then VER="2.0.1-56.36.3"; fi
-          VER_CODE="${{ github.event.inputs.version_code }}"
-          if [ -z "$VER_CODE" ]; then VER_CODE="201"; fi
-          echo "version=$VER" >> $GITHUB_OUTPUT
-          echo "version_code=$VER_CODE" >> $GITHUB_OUTPUT
-          echo "short_sha=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+          source <(bash scripts/read_version.sh)
+          echo "version=$version" >> $GITHUB_OUTPUT
+          echo "version_code=$version_code" >> $GITHUB_OUTPUT
 
-      - name: Build APK (debug + release) + Native (all ABIs)
+      - name: Configure native build (CMake + Ninja)
+        id: configure
+        run: |
+          export ANDROID_NDK=$ANDROID_HOME/ndk/${{ env.NDK_VERSION }}
+          export PATH="$ANDROID_HOME/cmake/${{ env.CMAKE_VERSION }}/bin:$PATH"
+          BUILD_ROOT=${{ runner.temp }}/cmake-build/${{ matrix.abi }}/${{ matrix.build_type }}
+          mkdir -p "$BUILD_ROOT"
+          START=$(date +%s)
+          cmake -S app/src/main/jni -B "$BUILD_ROOT" \
+            -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} \
+            -DANDROID_PLATFORM=android-${{ env.COMPILE_SDK }} \
+            -DANDROID_NDK="$ANDROID_NDK" \
+            -DCMAKE_BUILD_TYPE=${{ matrix.cmake_build_type }} \
+            -DAPP_VERSION="${{ steps.version.outputs.version }}" \
+            -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }}" \
+            -DZODIAC_DIAGNOSTIC_LOGGING=${{ matrix.diagnostic_logging }} \
+            -DZODIAC_ENABLE_INSPECTION_BASE=OFF \
+            -DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=OFF \
+            -DZODIAC_ENABLE_INSPECTION_TABLE=OFF \
+            -DZODIAC_ENABLE_INSPECTION_BALLS=OFF \
+            -DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=OFF \
+            -DZODIAC_ENABLE_LEGACY_GAME_CODE=OFF \
+            2>&1 | tee "$BUILD_ROOT/configure.log"
+          CONFIG_STATUS=${PIPESTATUS[0]}
+          END=$(date +%s)
+          echo "configure_status=$CONFIG_STATUS" >> $GITHUB_OUTPUT
+          echo "configure_duration=$((END-START))" >> $GITHUB_OUTPUT
+          echo "build_root=$BUILD_ROOT" >> $GITHUB_OUTPUT
+          if [ "$CONFIG_STATUS" -ne 0 ]; then exit 1; fi
+
+      - name: Compile native library (Ninja)
         id: build
         run: |
-          ./gradlew clean assembleDebug assembleRelease \
-            -PAPP_VERSION="${{ steps.version.outputs.version }}" \
-            -PAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
-            --stacktrace --console=plain 2>&1 | tee build_output.txt
-          exit ${PIPESTATUS[0]}
+          BUILD_ROOT=${{ steps.configure.outputs.build_root }}
+          START=$(date +%s)
+          cmake --build "$BUILD_ROOT" --target zodiac -j"$(nproc)" \
+            2>&1 | tee "$BUILD_ROOT/build.log"
+          BUILD_STATUS=${PIPESTATUS[0]}
+          END=$(date +%s)
+          echo "build_status=$BUILD_STATUS" >> $GITHUB_OUTPUT
+          echo "build_duration=$((END-START))" >> $GITHUB_OUTPUT
+          if [ "$BUILD_STATUS" -ne 0 ]; then exit 1; fi
 
-      - name: Package Magisk module zip
-        id: package
+      - name: Get compiler & toolchain versions
+        id: versions
         run: |
-          chmod +x scripts/package_module.sh
-          ./scripts/package_module.sh \
-            "$PWD/app/build/intermediates/cmake" \
-            "$PWD/release"
-          ZIP=$(ls release/zodiac8bp-*.zip | head -1)
-          echo "zip_path=$ZIP" >> $GITHUB_OUTPUT
+          export ANDROID_NDK=$ANDROID_HOME/ndk/${{ env.NDK_VERSION }}
+          if [ "${{ matrix.abi }}" = "arm64-v8a" ]; then
+            TOOL=aarch64-linux-android${{ env.COMPILE_SDK }}-clang
+          else
+            TOOL=armv7a-linux-androideabi${{ env.COMPILE_SDK }}-clang
+          fi
+          COMPILER_VERSION=$("$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$TOOL" --version 2>/dev/null | head -1)
+          CMAKE_VERSION=$("$ANDROID_HOME/cmake/${{ env.CMAKE_VERSION }}/bin/cmake" --version 2>/dev/null | head -1)
+          echo "compiler_version=$COMPILER_VERSION" >> $GITHUB_OUTPUT
+          echo "cmake_version=$CMAKE_VERSION" >> $GITHUB_OUTPUT
 
-      - name: Upload Debug APK artifact
+      - name: Validate native library
+        id: validate
+        run: |
+          BUILD_ROOT=${{ steps.configure.outputs.build_root }}
+          LIB="$BUILD_ROOT/libzodiac.so"
+          if [ ! -s "$LIB" ]; then
+            echo "ERROR: libzodiac.so not produced" >&2; exit 1
+          fi
+          MACHINE=$(readelf -h "$LIB" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')
+          case "${{ matrix.abi }}:$MACHINE" in
+            arm64-v8a:AArch64) ARCH_LABEL="aarch64 (arm64-v8a)" ;;
+            armeabi-v7a:ARM)   ARCH_LABEL="ARM (armeabi-v7a)" ;;
+            *) echo "ERROR: unexpected ELF machine '$MACHINE' for ${{ matrix.abi }}" >&2; exit 1 ;;
+          esac
+          if ! readelf --dyn-syms --wide "$LIB" | grep -Eq '[[:space:]]zygisk_module_entry$'; then
+            echo "ERROR: libzodiac.so does not export zygisk_module_entry" >&2; exit 1
+          fi
+          FILE_TYPE=$(file -b "$LIB")
+          echo "library=$LIB" >> $GITHUB_OUTPUT
+          echo "library_name=libzodiac.so" >> $GITHUB_OUTPUT
+          echo "library_architecture=$ARCH_LABEL ($MACHINE)" >> $GITHUB_OUTPUT
+          echo "file_type=$FILE_TYPE" >> $GITHUB_OUTPUT
+          echo "result=SUCCESS" >> $GITHUB_OUTPUT
+
+      - name: Write build info
+        id: buildinfo
+        run: |
+          BUILD_ROOT="${{ steps.configure.outputs.build_root }}"
+          INFO="$BUILD_ROOT/build-info.txt"
+          : > "$INFO"
+          echo "architecture=${{ matrix.abi }}" >> "$INFO"
+          echo "build_type=${{ matrix.build_type }}" >> "$INFO"
+          echo "cmake_build_type=${{ matrix.cmake_build_type }}" >> "$INFO"
+          echo "result=${{ steps.validate.outputs.result }}" >> "$INFO"
+          echo "compiler=${{ steps.versions.outputs.compiler_version }}" >> "$INFO"
+          echo "cmake=${{ steps.versions.outputs.cmake_version }}" >> "$INFO"
+          echo "ndk=${{ env.NDK_VERSION }}" >> "$INFO"
+          echo "configure_duration_s=${{ steps.configure.outputs.configure_duration }}" >> "$INFO"
+          echo "build_duration_s=${{ steps.build.outputs.build_duration }}" >> "$INFO"
+          echo "library=libzodiac.so" >> "$INFO"
+          echo "library_architecture=${{ steps.validate.outputs.library_architecture }}" >> "$INFO"
+          echo "file_type=${{ steps.validate.outputs.file_type }}" >> "$INFO"
+          echo "exports_zygisk_module_entry=yes" >> "$INFO"
+          echo "version=${{ steps.version.outputs.version }}" >> "$INFO"
+          echo "version_code=${{ steps.version.outputs.version_code }}" >> "$INFO"
+          echo "git_sha=${GITHUB_SHA}" >> "$INFO"
+          echo "run_id=${GITHUB_RUN_ID}" >> "$INFO"
+          echo "run_attempt=${GITHUB_RUN_ATTEMPT}" >> "$INFO"
+          echo "timestamp_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$INFO"
+          echo "build_info=$INFO" >> $GITHUB_OUTPUT
+
+      - name: Upload native library artifact
         uses: actions/upload-artifact@v4
-        if: success()
         with:
-          name: Debug-APK-${{ steps.version.outputs.short_sha }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: libzodiac-${{ matrix.abi }}-${{ matrix.build_type }}
+          path: ${{ steps.validate.outputs.library }}
           retention-days: 30
 
-      - name: Upload Release APK artifact
+      - name: Upload build info artifact
         uses: actions/upload-artifact@v4
-        if: success()
         with:
-          name: Release-APK-${{ steps.version.outputs.short_sha }}
-          path: app/build/outputs/apk/release/*.apk
-          retention-days: 30
-
-      - name: Upload Magisk module artifact
-        uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: Magisk-Module-${{ steps.version.outputs.short_sha }}
-          path: release/zodiac8bp-*.zip
+          name: buildinfo-${{ matrix.abi }}-${{ matrix.build_type }}
+          path: ${{ steps.buildinfo.outputs.build_info }}
           retention-days: 30
 
       - name: Job Summary
-        if: success()
         run: |
-          echo "## 📦 Zodiac 8 Ball Pool Build — ${{ steps.version.outputs.short_sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "## 🔨 ${{ matrix.abi }} · ${{ matrix.build_type }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Result | ${{ steps.validate.outputs.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Architecture | ${{ steps.validate.outputs.library_architecture }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Build type | ${{ matrix.build_type }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Compiler | ${{ steps.versions.outputs.compiler_version }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| NDK | ${{ env.NDK_VERSION }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| CMake | ${{ steps.versions.outputs.cmake_version }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Build duration | ${{ steps.build.outputs.build_duration }} s |" >> $GITHUB_STEP_SUMMARY
+          echo "| Library | libzodiac.so |" >> $GITHUB_STEP_SUMMARY
+
+  # --------------------------------------------------------------------------
+  # Companion APK build (Gradle) — validates the Gradle + CMake integration
+  # end-to-end and produces the companion application.
+  # --------------------------------------------------------------------------
+  apk-build:
+    name: Build Companion APK (Gradle Release)
+    needs: []
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools cmdline-tools'
+
+      - name: Install NDK & CMake
+        run: |
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${{ env.NDK_VERSION }}" >/dev/null 2>&1
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;${{ env.CMAKE_VERSION }}" >/dev/null 2>&1
+
+      - name: Build APK (release) + native via Gradle
+        id: apk
+        run: |
+          chmod +x gradlew
+          START=$(date +%s)
+          ./gradlew assembleRelease --stacktrace --console=plain \
+            2>&1 | tee build_output.txt
+          STATUS=${PIPESTATUS[0]}
+          END=$(date +%s)
+          echo "status=$STATUS" >> $GITHUB_OUTPUT
+          echo "duration=$((END-START))" >> $GITHUB_OUTPUT
+          if [ "$STATUS" -ne 0 ]; then exit 1; fi
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-apk-release
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+      - name: Job Summary
+        run: |
+          echo "## 📱 Companion APK (Gradle Release)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Result | ${{ steps.apk.outputs.status }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Build duration | ${{ steps.apk.outputs.duration }} s |" >> $GITHUB_STEP_SUMMARY
+
+  # --------------------------------------------------------------------------
+  # Magisk module packaging — per-ABI zips + universal zip + build report.
+  # Runs only after native builds and unit tests pass.
+  # --------------------------------------------------------------------------
+  package:
+    name: Package Magisk Module
+    needs: [ native-build, apk-build, unit-tests ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Read canonical version from module.prop
+        id: version
+        run: |
+          source <(bash scripts/read_version.sh)
+          echo "version=$version" >> $GITHUB_OUTPUT
+          echo "version_code=$version_code" >> $GITHUB_OUTPUT
+
+      - name: Create staging directories
+        run: |
+          mkdir -p ${{ runner.temp }}/pkg-libs/arm64-v8a ${{ runner.temp }}/pkg-libs/armeabi-v7a
+          mkdir -p ${{ runner.temp }}/pkg-buildinfo ${{ runner.temp }}/pkg-testresults
+
+      - name: Download arm64-v8a release library
+        uses: actions/download-artifact@v4
+        with:
+          name: libzodiac-arm64-v8a-Release
+          path: ${{ runner.temp }}/pkg-libs/arm64-v8a
+
+      - name: Download armeabi-v7a release library
+        uses: actions/download-artifact@v4
+        with:
+          name: libzodiac-armeabi-v7a-Release
+          path: ${{ runner.temp }}/pkg-libs/armeabi-v7a
+
+      - name: Download arm64-v8a build info
+        uses: actions/download-artifact@v4
+        with:
+          name: buildinfo-arm64-v8a-Release
+          path: ${{ runner.temp }}/pkg-buildinfo/arm64-v8a
+
+      - name: Download armeabi-v7a build info
+        uses: actions/download-artifact@v4
+        with:
+          name: buildinfo-armeabi-v7a-Release
+          path: ${{ runner.temp }}/pkg-buildinfo/armeabi-v7a
+
+      - name: Download unit test results
+        uses: actions/download-artifact@v4
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/pkg-testresults
+
+      - name: Package per-ABI and universal ZIPs
+        id: package
+        run: |
+          chmod +x scripts/package_module.sh
+          BUILD_DIR=${{ runner.temp }}/pkg-libs
+          OUTPUT_DIR=${{ runner.temp }}/release
+          mkdir -p "$BUILD_DIR/arm64-v8a" "$BUILD_DIR/armeabi-v7a" "$OUTPUT_DIR"
+
+          # Place the downloaded Release libraries where the packager expects them.
+          cp "${{ runner.temp }}/pkg-libs/arm64-v8a/libzodiac.so" "$BUILD_DIR/arm64-v8a/libzodiac.so"
+          cp "${{ runner.temp }}/pkg-libs/armeabi-v7a/libzodiac.so" "$BUILD_DIR/armeabi-v7a/libzodiac.so"
+
+          # Universal package (both supported ABIs).
+          bash scripts/package_module.sh --abi universal --build-dir "$BUILD_DIR" --output-dir "$OUTPUT_DIR"
+          # Per-architecture packages.
+          bash scripts/package_module.sh --abi arm64-v8a --build-dir "$BUILD_DIR" --output-dir "$OUTPUT_DIR"
+          bash scripts/package_module.sh --abi armeabi-v7a --build-dir "$BUILD_DIR" --output-dir "$OUTPUT_DIR"
+
+          ls -l "$OUTPUT_DIR"
+          echo "output_dir=$OUTPUT_DIR" >> $GITHUB_OUTPUT
+          echo "version=${{ steps.version.outputs.version }}" >> $GITHUB_OUTPUT
+
+      - name: Append build info & test results to build report
+        id: report
+        run: |
+          OUTPUT_DIR=${{ runner.temp }}/release
+          REPORT="$OUTPUT_DIR/build-report.txt"
+          {
+            echo ""
+            echo "Native build details (Release):"
+            echo "-------------------------------"
+            for f in "${{ runner.temp }}/pkg-buildinfo/arm64-v8a/build-info.txt" \
+                     "${{ runner.temp }}/pkg-buildinfo/armeabi-v7a/build-info.txt"; do
+              if [ -f "$f" ]; then
+                echo "--- $(basename "$(dirname "$f")") ---"
+                cat "$f"
+                echo ""
+              fi
+            done
+            echo "Unit tests:"
+            echo "-----------"
+            if [ -f "${{ runner.temp }}/pkg-testresults/test-results.txt" ]; then
+              cat "${{ runner.temp }}/pkg-testresults/test-results.txt"
+            else
+              echo "test results artifact unavailable"
+            fi
+          } >> "$REPORT"
+          cat "$REPORT"
+
+      - name: Upload Magisk module artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: magisk-modules-${{ steps.version.outputs.version }}
+          path: |
+            ${{ runner.temp }}/release/zodiac8bp-v*-arm64-v8a.zip
+            ${{ runner.temp }}/release/zodiac8bp-v*-armeabi-v7a.zip
+          retention-days: 30
+
+      - name: Upload universal Magisk module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magisk-module-universal-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release/zodiac8bp-v*-universal.zip
+          retention-days: 30
+
+      - name: Upload build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-report-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release/build-report.txt
+          retention-days: 30
+
+      - name: Job Summary
+        run: |
+          echo "## 📦 Magisk Module Packaging" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Artifact | Path |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Debug APK | app/build/outputs/apk/debug/ |" >> $GITHUB_STEP_SUMMARY
-          echo "| Release APK | app/build/outputs/apk/release/ |" >> $GITHUB_STEP_SUMMARY
-          echo "| Magisk Module | ${{ steps.package.outputs.zip_path }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| arm64-v8a | zodiac8bp-v${{ steps.version.outputs.version }}-arm64-v8a.zip |" >> $GITHUB_STEP_SUMMARY
+          echo "| armeabi-v7a | zodiac8bp-v${{ steps.version.outputs.version }}-armeabi-v7a.zip |" >> $GITHUB_STEP_SUMMARY
+          echo "| Universal | zodiac8bp-v${{ steps.version.outputs.version }}-universal.zip |" >> $GITHUB_STEP_SUMMARY
+          echo "| Build report | build-report.txt |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Version:** ${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           echo "**Version Code:** ${{ steps.version.outputs.version_code }}" >> $GITHUB_STEP_SUMMARY
 
-  failure-report:
-    name: Failure Report
-    needs: build-and-package
+  # --------------------------------------------------------------------------
+  # GitHub Release — only on version tags (v*). Publishes tested ZIPs.
+  # --------------------------------------------------------------------------
+  release:
+    name: GitHub Release (tagged)
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    if: failure()
+    permissions:
+      contents: write
     steps:
-      - name: Generate failure report
-        env:
-          SHORT_SHA: ${{ needs.build-and-package.outputs.short_sha }}
-        run: |
-          python3 << 'PYEOF'
-          from datetime import datetime
-          import os
-          now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-          short_sha = os.environ.get("SHORT_SHA", "unknown")
-          report = [
-            "=" * 70,
-            "  ZODIAC 8 BALL POOL — BUILD FAILURE REPORT",
-            f"  Date: {now}",
-            f"  SHA: {short_sha}",
-            "=" * 70,
-            "",
-            "Check the build logs above for details.",
-          ]
-          with open("BUILD_FAILURE_REPORT.txt", "w") as f:
-              f.write("\n".join(report))
-          PYEOF
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - name: Upload failure report
-        uses: actions/upload-artifact@v4
+      - name: Read canonical version from module.prop
+        id: version
+        run: |
+          source <(bash scripts/read_version.sh)
+          echo "version=$version" >> $GITHUB_OUTPUT
+          echo "version_code=$version_code" >> $GITHUB_OUTPUT
+
+      - name: Create release asset directory
+        run: mkdir -p ${{ runner.temp }}/release-assets
+
+      - name: Download per-ABI module ZIPs
+        uses: actions/download-artifact@v4
         with:
-          name: FAILURE-REPORT-${{ needs.build-and-package.outputs.short_sha }}
-          path: BUILD_FAILURE_REPORT.txt
-          retention-days: 30
+          name: magisk-modules-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release-assets
+
+      - name: Download universal module ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: magisk-module-universal-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release-assets
+
+      - name: Download build report
+        uses: actions/download-artifact@v4
+        with:
+          name: build-report-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release-assets
+
+      - name: Create GitHub Release
+        id: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Zodiac 8 Ball Pool ${{ steps.version.outputs.version }}
+          body: |
+            Zodiac 8 Ball Pool v${{ steps.version.outputs.version }} (module code ${{ steps.version.outputs.version_code }})
+
+            Built and tested automatically by GitHub Actions.
+
+            ## Artifacts
+            - `zodiac8bp-v${{ steps.version.outputs.version }}-arm64-v8a.zip` — Magisk module for arm64-v8a
+            - `zodiac8bp-v${{ steps.version.outputs.version }}-armeabi-v7a.zip` — Magisk module for armeabi-v7a
+            - `zodiac8bp-v${{ steps.version.outputs.version }}-universal.zip` — Magisk module for both supported ABIs
+            - `build-report.txt` — full build & package validation report
+
+            ## Installation
+            1. Install the ZIP through Magisk Manager or KernelSU (ZygiskNext).
+            2. Reboot the device.
+            3. Launch the target package (`com.miniclip.eightballpool`).
+            4. Verify the floating Zodiac menu appears and diagnostics report ACTIVE.
+
+            ## Supported architectures
+            arm64-v8a, armeabi-v7a
+
+            ## Verification
+            Check `build-report.txt` for per-architecture compiler, NDK, build duration,
+            library architecture, export validation, and unit test results.
+
+            This is a **Release** build. Diagnostic builds are produced by CI on
+            non-tag commits and are distinguishable from release builds.
+          draft: false
+          prerelease: false
+          files: |
+            ${{ runner.temp }}/release-assets/**/*.zip
+            ${{ runner.temp }}/release-assets/**/build-report.txt
+
+      - name: Job Summary
+        run: |
+          echo "## 🚀 GitHub Release" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Published release ${{ steps.version.outputs.version }} with tested Magisk module archives." >> $GITHUB_STEP_SUMMARY
