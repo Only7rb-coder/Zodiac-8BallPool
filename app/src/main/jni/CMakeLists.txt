@@ -100,11 +100,18 @@ set(ZODIAC_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tests/synthetic/billiards_math.cpp
 
     # Image UI (Dear ImGui).
-    # root imgui.cpp is a complete unity TU: it includes src/imgui.cpp,
-    # src/imgui_draw.cpp, src/imgui_tables.cpp, src/imgui_widgets.cpp, both
-    # Android/OpenGL3 backends, stb_image, and custom_theme.cpp. Compile it
-    # exactly once; do NOT list those files again or symbols will duplicate.
+    # root imgui.cpp is a unity TU that pulls in custom_theme.cpp + stb_image,
+    # but imgui_draw.cpp, imgui_tables.cpp, imgui_widgets.cpp and the
+    # Android/OpenGL3 backends are separate translation units and must be
+    # listed explicitly (the changelog in src/imgui.cpp notes they were split
+    # out of imgui.cpp). custom_theme.cpp is #include"d by root imgui.cpp, so
+    # it is NOT listed here to avoid duplicate symbols.
     ${EXTERNAL_DIR}/imgui/imgui.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
+    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
+    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp
