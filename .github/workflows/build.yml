@@ -116,7 +116,7 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools cmdline-tools'
+          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools'
 
       - name: Install NDK & CMake
         run: |
@@ -292,7 +292,7 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
-          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools cmdline-tools'
+          packages: 'platforms;android-${{ env.COMPILE_SDK }} build-tools;${{ env.BUILD_TOOLS }} platform-tools'
 
       - name: Install NDK & CMake
         run: |
