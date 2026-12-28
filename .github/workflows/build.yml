@@ -137,13 +137,20 @@ jobs:
           export PATH="$ANDROID_HOME/cmake/${{ env.CMAKE_VERSION }}/bin:$PATH"
           BUILD_ROOT=${{ runner.temp }}/cmake-build/${{ matrix.abi }}/${{ matrix.build_type }}
           mkdir -p "$BUILD_ROOT"
+          echo "=== Configure diagnostics ==="
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_NDK=$ANDROID_NDK"
+          echo "CMAKE_BIN=$(command -v cmake || echo MISSING)"
+          cmake --version | head -1
+          echo "NINJA_BIN=$(command -v ninja || echo MISSING)"
+          ninja --version 2>/dev/null || echo "ninja not found"
+          echo "toolchain exists: $([ -f "$ANDROID_NDK/build/cmake/android.toolchain.cmake" ] && echo yes || echo NO)"
           START=$(date +%s)
           cmake -S app/src/main/jni -B "$BUILD_ROOT" \
             -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=${{ matrix.abi }} \
             -DANDROID_PLATFORM=android-${{ env.COMPILE_SDK }} \
-            -DANDROID_NDK="$ANDROID_NDK" \
             -DCMAKE_BUILD_TYPE=${{ matrix.cmake_build_type }} \
             -DAPP_VERSION="${{ steps.version.outputs.version }}" \
             -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
@@ -160,7 +167,11 @@ jobs:
           echo "configure_status=$CONFIG_STATUS" >> $GITHUB_OUTPUT
           echo "configure_duration=$((END-START))" >> $GITHUB_OUTPUT
           echo "build_root=$BUILD_ROOT" >> $GITHUB_OUTPUT
-          if [ "$CONFIG_STATUS" -ne 0 ]; then exit 1; fi
+          if [ "$CONFIG_STATUS" -ne 0 ]; then
+            echo "=== CMake configure log (tail) ===" >&2
+            tail -60 "$BUILD_ROOT/configure.log" >&2 || true
+            exit 1
+          fi
 
       - name: Compile native library (Ninja)
         id: build
