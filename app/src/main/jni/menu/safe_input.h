@@ -8,6 +8,7 @@
 struct SafeMenuState {
     bool initializedLayout = false;
     bool menuOpen = false;
+    bool menuExpanded = true;   // panel content expanded or collapsed
     bool showStatus = true;
     bool draggingButton = false;
     bool draggingPanel = false;

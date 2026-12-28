@@ -345,35 +345,68 @@ void DrawMenu(ImGuiIO& io) {
     }
     if (!g_safeMenu.menuOpen) return;
 
+    // Window is movable, resizable, and collapsible. Position/size are set
+    // only on first appearance (ImGuiCond_Appearing) so the persisted layout
+    // from SafeMenuProcessInput is honored, after which the user may freely
+    // drag, resize, or collapse the panel. Actual position/size are read back
+    // each frame so the Java touch overlay stays in sync.
     ImGui::SetNextWindowPos(ImVec2(g_safeMenu.panelX, g_safeMenu.panelY),
-                            ImGuiCond_Always);
+                            ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(ImVec2(g_safeMenu.panelWidth, g_safeMenu.panelHeight),
-                             ImGuiCond_Always);
+                             ImGuiCond_Appearing);
     ImGui::SetNextWindowBgAlpha(g_safeMenu.opacity);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f * g_safeMenu.uiScale);
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.10f, 0.95f, 0.55f, 0.85f));
+    // NoTitleBar: custom-drawn title bar below. No NoMove/NoResize/NoCollapse
+    // so the user can drag, resize, and collapse the panel freely.
     const bool visible = ImGui::Begin(
-        "##ZodiacSafeMenu", nullptr,
-        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
+        "##ZodiacSafeMenu", &g_safeMenu.menuOpen,
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing);
     if (visible) {
-        ImGui::TextColored(ImVec4(0.15f, 1.0f, 0.60f, 1.0f),
-                           "ZODIAC  STAGED TESTING");
+        // ---------- Custom title bar ----------
+        const float titleBarHeight = 64.0f * g_safeMenu.uiScale;
         const float closeButtonWidth = 64.0f * g_safeMenu.uiScale;
         const float closeButtonHeight = 44.0f * g_safeMenu.uiScale;
+        const float expandButtonWidth = 64.0f * g_safeMenu.uiScale;
+        const float expandButtonHeight = 44.0f * g_safeMenu.uiScale;
+
+        // Drag handle: the entire title bar area moves the window.
+        ImGui::SetCursorPosY(6.0f * g_safeMenu.uiScale);
+        ImGui::TextColored(ImVec4(0.15f, 1.0f, 0.60f, 1.0f),
+                           "ZODIAC  STAGED TESTING");
+
+        ImGui::SameLine(ImGui::GetWindowWidth() - expandButtonWidth -
+                        closeButtonWidth - 20.0f * g_safeMenu.uiScale);
+
+        // Expand / Collapse toggle.
+        const char* expandLabel = g_safeMenu.menuExpanded ? "[-]" : "[+]";
+        if (ImGui::Button(expandLabel, ImVec2(expandButtonWidth, expandButtonHeight))) {
+            g_safeMenu.menuExpanded = !g_safeMenu.menuExpanded;
+        }
+        if (g_safeMenu.menuExpanded) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("expanded");
+        } else {
+            ImGui::SameLine();
+            ImGui::TextDisabled("collapsed");
+        }
+
         ImGui::SameLine(ImGui::GetWindowWidth() - closeButtonWidth -
-                        12.0f * g_safeMenu.uiScale);
+                        10.0f * g_safeMenu.uiScale);
         if (ImGui::Button("X", ImVec2(closeButtonWidth, closeButtonHeight))) {
             g_safeMenu.menuOpen = false;
             g_safeMenu.draggingPanel = false;
         }
+
         ImGui::Separator();
 
-        // Keep the title/close area fixed and make the body usable on smaller
-        // displays. The independent Android touch window still clips input to
-        // the complete panel rectangle.
-        if (ImGui::BeginChild("##SafeMenuBody", ImVec2(0.0f, 0.0f), false)) {
-            ImGui::TextWrapped("Drag the title bar or close with X. Menu input is independent of all game objects and legacy input hooks.");
+        // ---------- Scrollable content body ----------
+        if (g_safeMenu.menuExpanded &&
+            ImGui::BeginChild("##SafeMenuBody", ImVec2(0.0f, 0.0f), true,
+                              ImGuiWindowFlags_NoMove)) {
+            ImGui::TextWrapped("Drag the title bar to move, edges to resize, "
+                               "[+]/[-] to expand/collapse. Menu input is independent of all game objects and legacy input hooks.");
             ImGui::BulletText("Rendering: validated game-ELF PLT hook");
             ImGui::BulletText("Touch input: independent Android overlay");
             ImGui::BulletText("Legacy game profile: not enabled");
@@ -411,6 +444,15 @@ void DrawMenu(ImGuiIO& io) {
             }
         }
         ImGui::EndChild();
+
+        // Read back actual window position/size while the window is still
+        // current (before ImGui::End()) so the Java touch overlay stays in
+        // sync after user-initiated move/resize.
+        g_safeMenu.panelX = ImGui::GetWindowPos().x;
+        g_safeMenu.panelY = ImGui::GetWindowPos().y;
+        g_safeMenu.panelWidth = ImGui::GetWindowSize().x;
+        g_safeMenu.panelHeight = ImGui::GetWindowSize().y;
+        // SafeMenuProcessInput() clamps layout to screen bounds every frame.
     }
     ImGui::End();
     ImGui::PopStyleColor();

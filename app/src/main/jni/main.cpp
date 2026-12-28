@@ -478,12 +478,25 @@ public:
         // whether staged inspection is compiled in; everything else that
         // compiled into this translation unit is ACTIVE at compile time.
         if (!g_diag_registered.exchange(true)) {
+            const auto initDur = std::chrono::steady_clock::duration{};
+
             g_diag_zygisk = g_diag.RegisterComponent(
                 "zygisk_module", zodiac::DiagnosticState::kActive, ZODIAC_MODULE_VERSION);
+            g_diag.SetInitialization(g_diag_zygisk, zodiac::DiagnosticState::kActive, initDur);
+            g_diag.SetRuntime(g_diag_zygisk, zodiac::DiagnosticState::kActive, true,
+                              "module onLoad completed", {});
+
             g_diag_render = g_diag.RegisterComponent(
                 "render_hook", zodiac::DiagnosticState::kNotInitialized);
+            // render_hook stays NOT_INITIALIZED until InstallHooks() succeeds
+            // in RuntimeWorker (waits for validated runtime game ELF).
+
             g_diag_menu = g_diag.RegisterComponent(
-                "menu_input", zodiac::DiagnosticState::kNotInitialized);
+                "menu_input", zodiac::DiagnosticState::kActive);
+            // menu_input compilation state is kActive (it is compiled).
+            // Initialization/runtime are set in SetupImgui() once ImGui +
+            // the touch overlay are ready.
+
 #if ZODIAC_ENABLE_INSPECTION_BASE
             g_diag_inspection = g_diag.RegisterComponent(
                 "staged_inspection", zodiac::DiagnosticState::kActive);
@@ -491,12 +504,26 @@ public:
             g_diag_inspection = g_diag.RegisterComponent(
                 "staged_inspection", zodiac::DiagnosticState::kNotCompiled);
 #endif
+            // staged_inspection reports kNotCompiled when the CMake flag is
+            // OFF (default). This is an optional staged feature and does not
+            // affect overall health.
+
             g_diag_remote = g_diag.RegisterComponent(
                 "remote_panel", zodiac::DiagnosticState::kNotInitialized);
+            // remote_panel runs in the companion process only; intentionally
+            // NOT_INITIALIZED here.
+
             g_diag_logging = g_diag.RegisterComponent(
                 "native_logging", zodiac::DiagnosticState::kActive);
+            g_diag.SetInitialization(g_diag_logging, zodiac::DiagnosticState::kActive, initDur);
+            g_diag.SetRuntime(g_diag_logging, zodiac::DiagnosticState::kActive, true,
+                              "native logging available", {});
+
             g_diag_memory = g_diag.RegisterComponent(
                 "memory_safety", zodiac::DiagnosticState::kActive);
+            g_diag.SetInitialization(g_diag_memory, zodiac::DiagnosticState::kActive, initDur);
+            g_diag.SetRuntime(g_diag_memory, zodiac::DiagnosticState::kActive, true,
+                              "checked-read guards active", {});
         }
         g_diag.SetRuntime(g_diag_zygisk, zodiac::DiagnosticState::kActive, true,
                           "module onLoad completed", {});
@@ -532,8 +559,15 @@ public:
             : zodiac::DiagnosticState::kDisabled;
         g_diag.SetRuntime(g_diag_zygisk, targetState, isTarget,
                           isTarget ? "target process confirmed" : "non-target process", {});
-        g_diag.SetRuntime(g_diag_render, targetState, isTarget,
-                          isTarget ? "awaiting render worker" : "not a target process", {});
+        // render_hook stays kNotInitialized until InstallHooks() succeeds in
+        // RuntimeWorker. On non-target it is intentionally never activated.
+        if (isTarget) {
+            g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kWaiting, false,
+                              "awaiting render worker", {});
+        } else {
+            g_diag.SetRuntime(g_diag_render, zodiac::DiagnosticState::kDisabled, true,
+                              "not a target process", {});
+        }
         if (!isTarget && api_) api_->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
     }
 

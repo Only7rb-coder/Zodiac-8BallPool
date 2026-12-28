@@ -383,6 +383,7 @@ void SafeMenuResetLayout(SafeMenuState& state, int screenWidth, int screenHeight
     state.draggingButton = false;
     state.draggingPanel = false;
     state.buttonMoved = false;
+    state.menuExpanded = true;
     state.layoutScreenWidth = screenWidth;
     state.layoutScreenHeight = screenHeight;
     state.initializedLayout = true;

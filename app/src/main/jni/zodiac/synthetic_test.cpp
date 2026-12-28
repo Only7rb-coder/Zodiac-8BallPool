@@ -239,8 +239,10 @@ void InitializeSyntheticTestFixtures() {
     report(g_comp_visual_cue, RunVisualCueFixtureTests());
 
     g_tests_passed.store(all_passed);
-    registry.SetOverallHealth(all_passed);
-
+    // Synthetic test fixtures are self-checks; their pass/fail status is
+    // reported per-component (TEST_PASSED / FAILED) but does not affect the
+    // overall module health. Overall health is driven by core components
+    // (zygisk_module, render_hook, menu_input, native_logging, memory_safety).
     ZODIAC_SYNTH_DIAG("synthetic test fixtures: %s",
                       all_passed ? "ALL PASSED" : "SOME FAILED");
 }

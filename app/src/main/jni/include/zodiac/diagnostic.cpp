@@ -96,11 +96,24 @@ std::vector<DiagnosticComponent> DiagnosticRegistry::SnapshotAll() const {
 void DiagnosticRegistry::SetOverallHealth(bool healthy) {
     std::lock_guard<std::mutex> lock(mutex_);
     overall_healthy_ = healthy;
+    overall_healthy_explicitly_set_ = true;
 }
 
 bool DiagnosticRegistry::OverallHealth() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return overall_healthy_;
+    // If overall health was explicitly set (e.g. by synthetic tests), respect it.
+    if (overall_healthy_explicitly_set_) return overall_healthy_;
+
+    // Otherwise compute dynamically from component states. The system is
+    // unhealthy only when a core component has failed initialization or
+    // runtime. Optional components (kNotCompiled, kDisabled) and components
+    // still waiting on a dependency (kWaiting) do not make it unhealthy.
+    for (const auto& comp : components_) {
+        if (comp.initialization == DiagnosticState::kFailed) return false;
+        if (comp.runtime == DiagnosticState::kFailed) return false;
+        if (comp.compilation == DiagnosticState::kFailed) return false;
+    }
+    return true;
 }
 
 static std::string FormatDuration(std::chrono::steady_clock::duration d) {

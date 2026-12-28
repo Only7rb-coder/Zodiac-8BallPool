@@ -12,6 +12,10 @@ if (!appVersionName || !appVersionCode?.isInteger()) {
 }
 def remoteAppId = project.findProperty('REMOTE_APP_ID') ?: 'watan_main'
 def diagnosticLogging = project.findProperty('ZODIAC_DIAGNOSTIC_LOGGING') ?: 'OFF'
+// Legacy full-feature game path. When ON, enables unverified legacy offsets,
+// object layouts, input hooks, and automation. Requires a separately validated
+// game profile. Mutually exclusive with staged inspection gates.
+def legacyGameCode = project.findProperty('ZODIAC_ENABLE_LEGACY_GAME_CODE') ?: 'OFF'
 // Independent Stage B compile gates. Every gate defaults OFF; the testing
 // command opts into only the checked base probe. Runtime switches also start OFF.
 def inspectionBase = project.findProperty('ZODIAC_ENABLE_INSPECTION_BASE') ?: 'OFF'
@@ -46,11 +50,21 @@ android {
                           "-DAPP_VERSION_CODE=${appVersionCode}",
                           "-DREMOTE_APP_ID=${remoteAppId}",
                           "-DZODIAC_DIAGNOSTIC_LOGGING=${diagnosticLogging}",
-                          "-DZODIAC_ENABLE_INSPECTION_BASE=${inspectionBase}",
-                          "-DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=${inspectionGameManager}",
-                          "-DZODIAC_ENABLE_INSPECTION_TABLE=${inspectionTable}",
-                          "-DZODIAC_ENABLE_INSPECTION_BALLS=${inspectionBalls}",
-                          "-DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=${inspectionVisualCue}"
+                          "-DZODIAC_ENABLE_LEGACY_GAME_CODE=${legacyGameCode}",
+                          // Legacy full-feature path is mutually exclusive with
+                          // staged inspection gates (enforced by #error in
+                          // zodiac/staged_features.h). Force all inspection
+                          // gates OFF when legacy is enabled.
+                          "-DZODIAC_ENABLE_INSPECTION_BASE=" +
+                              (legacyGameCode == 'ON' ? 'OFF' : inspectionBase),
+                          "-DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=" +
+                              (legacyGameCode == 'ON' ? 'OFF' : inspectionGameManager),
+                          "-DZODIAC_ENABLE_INSPECTION_TABLE=" +
+                              (legacyGameCode == 'ON' ? 'OFF' : inspectionTable),
+                          "-DZODIAC_ENABLE_INSPECTION_BALLS=" +
+                              (legacyGameCode == 'ON' ? 'OFF' : inspectionBalls),
+                          "-DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=" +
+                              (legacyGameCode == 'ON' ? 'OFF' : inspectionVisualCue)
                 targets "zodiac"
             }
         }

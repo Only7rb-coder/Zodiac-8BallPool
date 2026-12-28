@@ -162,12 +162,12 @@ jobs:
             -DAPP_VERSION="${{ steps.version.outputs.version }}" \
             -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
             -DZODIAC_DIAGNOSTIC_LOGGING=${{ matrix.diagnostic_logging }} \
-            -DZODIAC_ENABLE_INSPECTION_BASE=${{ matrix.inspection_base }} \
+            -DZODIAC_ENABLE_LEGACY_GAME_CODE=ON \
+            -DZODIAC_ENABLE_INSPECTION_BASE=OFF \
             -DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=OFF \
             -DZODIAC_ENABLE_INSPECTION_TABLE=OFF \
             -DZODIAC_ENABLE_INSPECTION_BALLS=OFF \
             -DZODIAC_ENABLE_INSPECTION_VISUAL_CUE=OFF \
-            -DZODIAC_ENABLE_LEGACY_GAME_CODE=OFF \
             2>&1 | tee "$BUILD_ROOT/configure.log"
           CONFIG_STATUS=${PIPESTATUS[0]}
           END=$(date +%s)
@@ -323,6 +323,8 @@ jobs:
           chmod +x gradlew
           START=$(date +%s)
           ./gradlew assembleRelease --stacktrace --console=plain \
+            -PZODIAC_ENABLE_LEGACY_GAME_CODE=ON \
+            -PZODIAC_DIAGNOSTIC_LOGGING=ON \
             2>&1 | tee build_output.txt
           STATUS=${PIPESTATUS[0]}
           END=$(date +%s)

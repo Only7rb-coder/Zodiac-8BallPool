@@ -89,6 +89,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<DiagnosticComponent> components_;
     bool overall_healthy_ = false;
+    bool overall_healthy_explicitly_set_ = false;
 };
 
 // RAII helper: measures an initialization window and reports the result.
