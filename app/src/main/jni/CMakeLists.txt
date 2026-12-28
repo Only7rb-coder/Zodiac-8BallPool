@@ -97,6 +97,7 @@ set(ZODIAC_SRCS
     menu/staged_inspection.cpp
     include/zodiac/diagnostic.cpp
     zodiac/synthetic_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tests/synthetic/billiards_math.cpp
 
     # Image UI (Dear ImGui).
     # root imgui.cpp is a complete unity TU: it includes src/imgui.cpp,
