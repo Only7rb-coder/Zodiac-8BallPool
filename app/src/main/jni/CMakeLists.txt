@@ -100,18 +100,11 @@ set(ZODIAC_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tests/synthetic/billiards_math.cpp
 
     # Image UI (Dear ImGui).
-    # root imgui.cpp is a unity TU that pulls in custom_theme.cpp + stb_image,
-    # but imgui_draw.cpp, imgui_tables.cpp, imgui_widgets.cpp and the
-    # Android/OpenGL3 backends are separate translation units and must be
-    # listed explicitly (the changelog in src/imgui.cpp notes they were split
-    # out of imgui.cpp). custom_theme.cpp is #include"d by root imgui.cpp, so
-    # it is NOT listed here to avoid duplicate symbols.
+    # root imgui.cpp is a unity TU: it #includes src/imgui.cpp, imgui_draw.cpp,
+    # imgui_tables.cpp, imgui_widgets.cpp, both backends, stb_image and
+    # custom_theme.cpp. Compile it exactly ONCE. Do NOT list those files again
+    # or symbols duplicate at link time (verified 2026-12-28: root TU lines 5-12).
     ${EXTERNAL_DIR}/imgui/imgui.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_draw.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_tables.cpp
-    ${EXTERNAL_DIR}/imgui/src/imgui_widgets.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_android.cpp
-    ${EXTERNAL_DIR}/imgui/src/backends/imgui_impl_opengl3.cpp
 
     # Dynamic linking helpers
     ${EXTERNAL_DIR}/dlfcn/dlfcn.cpp
@@ -147,7 +140,6 @@ if (EXISTS "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/lib/libcurl.a")
     add_library(curl STATIC IMPORTED)
     set_target_properties(curl PROPERTIES IMPORTED_LOCATION "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/lib/libcurl.a")
     target_include_directories(curl INTERFACE "${EXTERNAL_DIR}/curl/curl-android-${ANDROID_ABI}/include")
-    list(APPEND ZODIAC_SRCS "") # placeholder; curl is linked via target_libraries below
 endif ()
 
 if (EXISTS "${EXTERNAL_DIR}/curl/openssl-android-${ANDROID_ABI}/lib/libssl.a")
