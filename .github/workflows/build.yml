@@ -146,7 +146,7 @@ jobs:
             -DANDROID_NDK="$ANDROID_NDK" \
             -DCMAKE_BUILD_TYPE=${{ matrix.cmake_build_type }} \
             -DAPP_VERSION="${{ steps.version.outputs.version }}" \
-            -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }}" \
+            -DAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} \
             -DZODIAC_DIAGNOSTIC_LOGGING=${{ matrix.diagnostic_logging }} \
             -DZODIAC_ENABLE_INSPECTION_BASE=OFF \
             -DZODIAC_ENABLE_INSPECTION_GAME_MANAGER=OFF \
