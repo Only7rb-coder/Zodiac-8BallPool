@@ -145,6 +145,10 @@ jobs:
           echo "NINJA_BIN=$(command -v ninja || echo MISSING)"
           ninja --version 2>/dev/null || echo "ninja not found"
           echo "toolchain exists: $([ -f "$ANDROID_NDK/build/cmake/android.toolchain.cmake" ] && echo yes || echo NO)"
+          echo "source dir: app/src/main/jni"
+          ls -1 app/src/main/jni | head -30
+          echo "CMakeLists exists: $([ -f app/src/main/jni/CMakeLists.txt ] && echo yes || echo NO)"
+          echo "external imgui present: $([ -f app/src/main/jni/include/external/imgui/imgui.cpp ] && echo yes || echo NO)"
           START=$(date +%s)
           cmake -S app/src/main/jni -B "$BUILD_ROOT" \
             -G Ninja \
