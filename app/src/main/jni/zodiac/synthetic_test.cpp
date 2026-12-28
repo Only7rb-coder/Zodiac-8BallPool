@@ -48,7 +48,7 @@ bool RunBaseFixtureTests() {
     // Synthetic ELF / base validation: verify that checked-read guards reject
     // invalid addresses and accept valid synthetic ones.
     int probe = 12345;
-    const zodiac::ptr addr = reinterpret_cast<zodiac::ptr>(&probe);
+    const ptr addr = reinterpret_cast<ptr>(&probe);
 
     // Valid read succeeds.
     const int value = mem_read_checked<int>(addr, -1);
@@ -63,7 +63,7 @@ bool RunBaseFixtureTests() {
     if (IsAligned<int>(addr + 1)) return false;
 
     // Overflow-safe address arithmetic rejects overflow.
-    zodiac::ptr result = 0;
+    ptr result = 0;
     if (CheckedAddressAdd(UINTPTR_MAX, 1, &result)) return false;
     if (!CheckedAddressAdd(addr, 0, &result)) return false;
 
@@ -76,12 +76,12 @@ bool RunGameManagerFixtureTests() {
     // non-null, aligned, and within a readable range — mirroring the real
     // GameManager pointer probe but against synthetic data.
     int synthetic_manager = 42;
-    const zodiac::ptr manager_addr = reinterpret_cast<zodiac::ptr>(&synthetic_manager);
+    const ptr manager_addr = reinterpret_cast<ptr>(&synthetic_manager);
 
     if (manager_addr < 4096) return false;
-    if ((manager_addr % alignof(zodiac::ptr)) != 0) return false;
+    if ((manager_addr % alignof(ptr)) != 0) return false;
 
-    zodiac::ptr read_value = 0;
+    ptr read_value = 0;
     const bool readable = read_checked_memory(
         manager_addr, &read_value, sizeof(read_value));
     if (!readable) return false;
